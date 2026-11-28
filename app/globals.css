@@ -4543,22 +4543,22 @@ html, body {
 }
 
 @keyframes pickerPopoverInBottom {
-  from { opacity: 0; transform: translate3d(0, -4px, 0) scale(0.96); }
+  from { opacity: 0; transform: translate3d(0, -4px, 0) scale(0.97); }
   to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes pickerPopoverInTop {
-  from { opacity: 0; transform: translate3d(0, 4px, 0) scale(0.96); }
+  from { opacity: 0; transform: translate3d(0, 4px, 0) scale(0.97); }
   to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes pickerPopoverInRight {
-  from { opacity: 0; transform: translate3d(-4px, 0, 0) scale(0.96); }
+  from { opacity: 0; transform: translate3d(-4px, 0, 0) scale(0.97); }
   to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes pickerPopoverInLeft {
-  from { opacity: 0; transform: translate3d(4px, 0, 0) scale(0.96); }
+  from { opacity: 0; transform: translate3d(4px, 0, 0) scale(0.97); }
   to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
@@ -4568,38 +4568,18 @@ html, body {
 }
 
 @keyframes pickerCalSlideNext {
-  from { opacity: 0; transform: translate3d(16px, 0, 0); }
+  from { opacity: 0.25; transform: translate3d(12px, 0, 0); }
   to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
 @keyframes pickerCalSlidePrev {
-  from { opacity: 0; transform: translate3d(-16px, 0, 0); }
+  from { opacity: 0.25; transform: translate3d(-12px, 0, 0); }
   to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
 @keyframes pickerViewIn {
-  from { opacity: 0; transform: scale(0.96); }
+  from { opacity: 0.2; transform: scale(0.98); }
   to { opacity: 1; transform: scale(1); }
-}
-
-@keyframes pickerCellPop {
-  from { transform: scale(0.86); }
-  to { transform: scale(1); }
-}
-
-@keyframes pickerDisplayPulse {
-  0% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 42%, transparent); }
-  100% { box-shadow: 0 0 0 0 transparent; }
-}
-
-@keyframes pickerDisplayPulseMotion {
-  0% { transform: scale(1.03); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 42%, transparent); }
-  100% { transform: scale(1); box-shadow: 0 0 0 0 transparent; }
-}
-
-@keyframes pickerTriggerConfirmed {
-  0% { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent); }
-  100% { box-shadow: 0 0 0 0 transparent; }
 }
 
 .picker-popover-content {
@@ -4614,44 +4594,30 @@ html, body {
   animation: pickerPopoverFadeOut 90ms ease-in forwards;
 }
 
-.picker-display-pulse {
-  animation: pickerDisplayPulse 220ms ease-out;
-}
-
-.picker-trigger-confirmed {
-  animation: pickerTriggerConfirmed 320ms ease-out;
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .picker-popover-content[data-state='open'][data-side='bottom'] {
-    animation: pickerPopoverInBottom 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: pickerPopoverInBottom 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
   .picker-popover-content[data-state='open'][data-side='top'] {
-    animation: pickerPopoverInTop 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: pickerPopoverInTop 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
   .picker-popover-content[data-state='open'][data-side='right'] {
-    animation: pickerPopoverInRight 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: pickerPopoverInRight 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
   .picker-popover-content[data-state='open'][data-side='left'] {
-    animation: pickerPopoverInLeft 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: pickerPopoverInLeft 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
   .picker-popover-content[data-state='closed'] {
-    animation: pickerPopoverOut 110ms ease-in forwards;
+    animation: pickerPopoverOut 110ms ease-out forwards;
   }
   .picker-cal-slide-next {
-    animation: pickerCalSlideNext 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: pickerCalSlideNext 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
   .picker-cal-slide-prev {
-    animation: pickerCalSlidePrev 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: pickerCalSlidePrev 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
   .picker-view-in {
-    animation: pickerViewIn 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
-  }
-  .picker-cell-pop {
-    animation: pickerCellPop 170ms cubic-bezier(0.16, 1, 0.3, 1) both;
-  }
-  .picker-display-pulse {
-    animation: pickerDisplayPulseMotion 220ms cubic-bezier(0.16, 1, 0.3, 1);
+    animation: pickerViewIn 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 }
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect, memo } from 'react';
+import { useState, useRef, memo } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { CalendarView } from './ui/date-picker';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
@@ -47,29 +47,9 @@ function WeekHeader({
   nextWeekDates: nextWeekDatesProp = null,
 }) {
   const [isPickerOpen, setIsPickerOpen] = useState(false);
-  const [confirmedPulse, setConfirmedPulse] = useState(false);
   const openedDateKeyRef = useRef('');
   const pendingDateRef = useRef(null);
-  const pulseTimerRef = useRef(null);
   const isDesktop = useIsDesktop();
-
-  useEffect(() => {
-    return () => {
-      if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
-    };
-  }, []);
-
-  const triggerConfirmedPulse = () => {
-    if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
-    setConfirmedPulse(false);
-    requestAnimationFrame(() => {
-      setConfirmedPulse(true);
-      pulseTimerRef.current = setTimeout(() => {
-        setConfirmedPulse(false);
-        pulseTimerRef.current = null;
-      }, 340);
-    });
-  };
 
   const today = new Date();
   const firstDay = weekDates?.[0] || new Date();
@@ -102,7 +82,6 @@ function WeekHeader({
       pendingDateRef.current = null;
       if (pending && pending.key !== openedDateKeyRef.current && pending.jsDate) {
         onPickDate?.(pending.jsDate);
-        triggerConfirmedPulse();
       }
       setIsPickerOpen(false);
     }
@@ -117,15 +96,12 @@ function WeekHeader({
     pendingDateRef.current = null;
     if (jsDate) onPickDate?.(jsDate);
     setIsPickerOpen(false);
-    if (str && str !== openedDateKeyRef.current) {
-      triggerConfirmedPulse();
-    }
   };
 
   const monthBoxButton = (
     <button
       type="button"
-      className={`week-nav-month-box cursor-pointer hover:opacity-80 transition-opacity rounded-md${confirmedPulse ? ' picker-trigger-confirmed' : ''}`}
+      className="week-nav-month-box cursor-pointer hover:opacity-80 transition-opacity"
       aria-label="Elegir fecha del curso"
     >
       <div className="week-nav-month" aria-hidden="true">
@@ -162,7 +138,7 @@ function WeekHeader({
             <button
               type="button"
               onClick={() => handlePickerOpenChange(true)}
-              className={`week-nav-month-box cursor-pointer active:opacity-75 transition-opacity rounded-md${confirmedPulse ? ' picker-trigger-confirmed' : ''}`}
+              className="week-nav-month-box cursor-pointer active:opacity-75 transition-opacity"
               aria-label="Elegir fecha del curso"
             >
               <div className="week-nav-month" aria-hidden="true">

@@ -77,8 +77,6 @@ export function CalendarView({
 
   const [monthSlide, setMonthSlide] = React.useState({ dir: null, seq: 0 });
   const [viewAnimSeq, setViewAnimSeq] = React.useState(0);
-  const [displayPulseSeq, setDisplayPulseSeq] = React.useState(0);
-  const [cellPopSeq, setCellPopSeq] = React.useState(0);
 
   const initialParts = React.useMemo(() => formatDateParts(parsedValue), [parsedValue]);
   const [dayInput, setDayInput] = React.useState(() => initialParts.day);
@@ -182,7 +180,6 @@ export function CalendarView({
           navigateMonth(valid.year, valid.month);
         }
         setIsInputInvalid(false);
-        setCellPopSeq((s) => s + 1);
         emitDraft(valid);
         return valid;
       }
@@ -268,8 +265,6 @@ export function CalendarView({
     setDraftDate(cellDate);
     setFocusedDate(cellDate);
     syncInputsFromDate(cellDate);
-    setDisplayPulseSeq((s) => s + 1);
-    setCellPopSeq((s) => s + 1);
     emitDraft(cellDate);
     if (confirmImmediately) {
       commitDate(cellDate);
@@ -289,8 +284,6 @@ export function CalendarView({
       setViewMode('days');
       setViewAnimSeq((s) => s + 1);
     }
-    setDisplayPulseSeq((s) => s + 1);
-    setCellPopSeq((s) => s + 1);
     emitDraft(nowDate);
   };
 
@@ -386,11 +379,7 @@ export function CalendarView({
     <div className={cn('p-1 w-[280px] flex flex-col select-none', className)}>
       {/* Display digital editable DD / MM / AAAA */}
       <div
-        key={`display-${displayPulseSeq}`}
-        className={cn(
-          'flex items-center justify-center gap-1.5 pb-3 mb-2 border-b border-[var(--border)] rounded-xl',
-          displayPulseSeq > 0 && 'picker-display-pulse'
-        )}
+        className="flex items-center justify-center gap-1.5 pb-3 mb-2 border-b border-[var(--border)]"
         role="group"
         aria-label="Escribir fecha"
       >
@@ -618,9 +607,8 @@ export function CalendarView({
                               onDoubleClick={() => handleGridSelect(cell.date, { confirmImmediately: true })}
                               onKeyDown={(e) => handleCellKeyDown(e, cell.date)}
                               className={cn(
-                                'w-8 h-8 mx-auto flex items-center justify-center rounded-full text-xs font-medium tabular-nums cursor-pointer transition-all duration-150 active:scale-90 outline-none my-0.5 focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60',
+                                'w-8 h-8 mx-auto flex items-center justify-center rounded-full text-xs font-medium tabular-nums cursor-pointer transition-colors duration-150 active:scale-95 outline-none my-0.5 focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60',
                                 isSelected && 'bg-[var(--accent)] text-white font-bold shadow-xs',
-                                isSelected && cellPopSeq > 0 && 'picker-cell-pop',
                                 !isSelected && isToday && 'border border-[var(--accent)] text-[var(--accent)] font-semibold hover:bg-[var(--accent-light)]',
                                 !isSelected && !isToday && !cell.isOutsideMonth && 'hover:bg-[var(--surface-hover)] text-[var(--text-primary)]',
                                 !isSelected && !isToday && cell.isOutsideMonth && 'text-[var(--text-muted)]/75 hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]'
@@ -732,31 +720,11 @@ export function DatePicker({
   const [uncontrolledDate, setUncontrolledDate] = React.useState(() => parsedValue);
   const calendarDate = value !== undefined ? parsedValue : uncontrolledDate;
   const [isOpen, setIsOpen] = React.useState(false);
-  const [confirmedPulse, setConfirmedPulse] = React.useState(false);
   const [placement, setPlacement] = React.useState({ mode: 'popover', side: 'bottom', align: 'start' });
   const triggerRef = React.useRef(null);
   const openedValueKeyRef = React.useRef('');
   const pendingDraftRef = React.useRef(null);
-  const pulseTimerRef = React.useRef(null);
   const isDesktop = useIsDesktop();
-
-  React.useEffect(() => {
-    return () => {
-      if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
-    };
-  }, []);
-
-  const triggerConfirmedPulse = () => {
-    if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
-    setConfirmedPulse(false);
-    requestAnimationFrame(() => {
-      setConfirmedPulse(true);
-      pulseTimerRef.current = setTimeout(() => {
-        setConfirmedPulse(false);
-        pulseTimerRef.current = null;
-      }, 340);
-    });
-  };
 
   const openPicker = () => {
     if (disabled) return;
@@ -789,7 +757,6 @@ export function DatePicker({
       pendingDraftRef.current = null;
       if (pending && pending.key !== openedValueKeyRef.current) {
         commitValue(pending.str, pending.num);
-        triggerConfirmedPulse();
       }
       setIsOpen(false);
     }
@@ -815,9 +782,6 @@ export function DatePicker({
     pendingDraftRef.current = null;
     commitValue(str, num);
     setIsOpen(false);
-    if (str && str !== openedValueKeyRef.current) {
-      triggerConfirmedPulse();
-    }
   };
 
   const triggerContent = (
@@ -847,8 +811,7 @@ export function DatePicker({
         'group flex h-10 w-full items-center justify-between rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 font-sans text-sm font-medium text-[var(--text-primary)] transition-colors cursor-pointer select-none',
         'hover:border-[var(--accent)]/50 focus:outline-none focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50',
         error && 'border-[var(--destructive)] focus-visible:border-[var(--destructive)] focus-visible:ring-[var(--destructive)]/50',
-        disabled && 'cursor-not-allowed opacity-50 pointer-events-none',
-        confirmedPulse && 'picker-trigger-confirmed'
+        disabled && 'cursor-not-allowed opacity-50 pointer-events-none'
       )}
     >
       <DateField
