@@ -13,6 +13,71 @@ export const SPANISH_MONTHS_SHORT = [
   'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'
 ];
 
+export const SPANISH_WEEKDAYS_SHORT = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do'];
+
+export function stepYearMonth(year, month, deltaMonths) {
+  const totalMonths = year * 12 + (month - 1) + deltaMonths;
+  const minTotal = 1900 * 12;
+  const maxTotal = 2100 * 12 + 11;
+  const clamped = Math.min(maxTotal, Math.max(minTotal, totalMonths));
+  return {
+    year: Math.floor(clamped / 12),
+    month: (clamped % 12) + 1,
+  };
+}
+
+export function compareYearMonth(a, b) {
+  if (!a || !b) return 0;
+  if (a.year !== b.year) return a.year < b.year ? -1 : 1;
+  if (a.month !== b.month) return a.month < b.month ? -1 : 1;
+  return 0;
+}
+
+export function buildCalendarMonthGrid(year, month) {
+  const jsFirstDay = new Date(year, month - 1, 1).getDay();
+  // ISO Monday start: Lu=0, Ma=1, ..., Do=6
+  const startOffset = (jsFirstDay + 6) % 7;
+  const daysInCurrent = getDaysInMonth(year, month);
+
+  const prev = stepYearMonth(year, month, -1);
+  const daysInPrev = getDaysInMonth(prev.year, prev.month);
+  const next = stepYearMonth(year, month, 1);
+
+  const cells = [];
+
+  for (let i = startOffset - 1; i >= 0; i--) {
+    const day = daysInPrev - i;
+    const date = new CalendarDate(prev.year, prev.month, day);
+    cells.push({
+      date,
+      isOutsideMonth: true,
+      key: `${prev.year}-${String(prev.month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+    });
+  }
+
+  for (let day = 1; day <= daysInCurrent; day++) {
+    const date = new CalendarDate(year, month, day);
+    cells.push({
+      date,
+      isOutsideMonth: false,
+      key: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+    });
+  }
+
+  let nextDay = 1;
+  while (cells.length < 42) {
+    const date = new CalendarDate(next.year, next.month, nextDay);
+    cells.push({
+      date,
+      isOutsideMonth: true,
+      key: `${next.year}-${String(next.month).padStart(2, '0')}-${String(nextDay).padStart(2, '0')}`,
+    });
+    nextDay++;
+  }
+
+  return cells;
+}
+
 export function getDaysInMonth(year, month) {
   if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
     return 0;

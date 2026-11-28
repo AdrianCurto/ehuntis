@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, memo } from 'react';
+import { useState, useRef, useEffect, memo } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { CalendarView } from './ui/date-picker';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
@@ -47,7 +47,29 @@ function WeekHeader({
   nextWeekDates: nextWeekDatesProp = null,
 }) {
   const [isPickerOpen, setIsPickerOpen] = useState(false);
+  const [confirmedPulse, setConfirmedPulse] = useState(false);
+  const openedDateKeyRef = useRef('');
+  const pendingDateRef = useRef(null);
+  const pulseTimerRef = useRef(null);
   const isDesktop = useIsDesktop();
+
+  useEffect(() => {
+    return () => {
+      if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
+    };
+  }, []);
+
+  const triggerConfirmedPulse = () => {
+    if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
+    setConfirmedPulse(false);
+    requestAnimationFrame(() => {
+      setConfirmedPulse(true);
+      pulseTimerRef.current = setTimeout(() => {
+        setConfirmedPulse(false);
+        pulseTimerRef.current = null;
+      }, 340);
+    });
+  };
 
   const today = new Date();
   const firstDay = weekDates?.[0] || new Date();
@@ -70,10 +92,40 @@ function WeekHeader({
     return n;
   });
 
+  const handlePickerOpenChange = (nextOpen) => {
+    if (nextOpen) {
+      openedDateKeyRef.current = toInputDate(pickerDate);
+      pendingDateRef.current = null;
+      setIsPickerOpen(true);
+    } else {
+      const pending = pendingDateRef.current;
+      pendingDateRef.current = null;
+      if (pending && pending.key !== openedDateKeyRef.current && pending.jsDate) {
+        onPickDate?.(pending.jsDate);
+        triggerConfirmedPulse();
+      }
+      setIsPickerOpen(false);
+    }
+  };
+
+  const handlePickerDraftChange = (str, _num, jsDate) => {
+    if (!str || !jsDate) return;
+    pendingDateRef.current = { key: str, jsDate };
+  };
+
+  const handlePickerSelect = (str, _num, jsDate) => {
+    pendingDateRef.current = null;
+    if (jsDate) onPickDate?.(jsDate);
+    setIsPickerOpen(false);
+    if (str && str !== openedDateKeyRef.current) {
+      triggerConfirmedPulse();
+    }
+  };
+
   const monthBoxButton = (
     <button
       type="button"
-      className="week-nav-month-box cursor-pointer hover:opacity-80 transition-opacity"
+      className={`week-nav-month-box cursor-pointer hover:opacity-80 transition-opacity rounded-md${confirmedPulse ? ' picker-trigger-confirmed' : ''}`}
       aria-label="Elegir fecha del curso"
     >
       <div className="week-nav-month" aria-hidden="true">
@@ -88,7 +140,7 @@ function WeekHeader({
       {/* Month + Arrows */}
       <div className="week-nav-range">
         {isDesktop ? (
-          <Popover open={isPickerOpen} onOpenChange={setIsPickerOpen}>
+          <Popover open={isPickerOpen} onOpenChange={handlePickerOpenChange}>
             <PopoverTrigger asChild>
               {monthBoxButton}
             </PopoverTrigger>
@@ -99,10 +151,8 @@ function WeekHeader({
             >
               <CalendarView
                 value={pickerDate}
-                onSelect={(str, num, jsDate) => {
-                  if (jsDate) onPickDate?.(jsDate);
-                  setIsPickerOpen(false);
-                }}
+                onDraftChange={handlePickerDraftChange}
+                onSelect={handlePickerSelect}
                 ariaLabel="Ir a fecha del curso"
               />
             </PopoverContent>
@@ -111,8 +161,8 @@ function WeekHeader({
           <>
             <button
               type="button"
-              onClick={() => setIsPickerOpen(true)}
-              className="week-nav-month-box cursor-pointer active:opacity-75 transition-opacity"
+              onClick={() => handlePickerOpenChange(true)}
+              className={`week-nav-month-box cursor-pointer active:opacity-75 transition-opacity rounded-md${confirmedPulse ? ' picker-trigger-confirmed' : ''}`}
               aria-label="Elegir fecha del curso"
             >
               <div className="week-nav-month" aria-hidden="true">
@@ -120,17 +170,15 @@ function WeekHeader({
                 <span className={m1 === m2 ? 'week-nav-month-placeholder' : ''}>{m2}</span>
               </div>
             </button>
-            <Sheet open={isPickerOpen} onOpenChange={setIsPickerOpen}>
+            <Sheet open={isPickerOpen} onOpenChange={handlePickerOpenChange}>
               <SheetContent className="p-4 pb-8 flex flex-col items-center">
                 <SheetHeader className="mb-2 w-full">
                   <SheetTitle className="text-base text-center">Ir a fecha</SheetTitle>
                 </SheetHeader>
                 <CalendarView
                   value={pickerDate}
-                  onSelect={(str, num, jsDate) => {
-                    if (jsDate) onPickDate?.(jsDate);
-                    setIsPickerOpen(false);
-                  }}
+                  onDraftChange={handlePickerDraftChange}
+                  onSelect={handlePickerSelect}
                   ariaLabel="Ir a fecha del curso"
                 />
               </SheetContent>

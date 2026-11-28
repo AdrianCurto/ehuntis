@@ -13,6 +13,10 @@ import {
   buildValidCalendarDate,
   resolveDateSegmentInput,
   computePopoverPlacement,
+  SPANISH_WEEKDAYS_SHORT,
+  stepYearMonth,
+  compareYearMonth,
+  buildCalendarMonthGrid,
 } from '../../app/utils/dateTimeUtils.js';
 
 describe('Pickers unit suite (DatePicker & TimePicker)', () => {
@@ -205,6 +209,53 @@ describe('Pickers unit suite (DatePicker & TimePicker)', () => {
         { width: 720, height: 720 }
       );
       assert.deepEqual(res, { mode: 'dialog', side: 'bottom', align: 'center' });
+    });
+  });
+
+  describe('42-day calendar grid and month navigation helpers', () => {
+    test('SPANISH_WEEKDAYS_SHORT has 7 ISO Monday-first labels', () => {
+      assert.deepEqual(SPANISH_WEEKDAYS_SHORT, ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do']);
+    });
+
+    test('stepYearMonth rolls over years and clamps to 1900-2100', () => {
+      assert.deepEqual(stepYearMonth(2026, 12, 1), { year: 2027, month: 1 });
+      assert.deepEqual(stepYearMonth(2026, 1, -1), { year: 2025, month: 12 });
+      assert.deepEqual(stepYearMonth(1900, 1, -1), { year: 1900, month: 1 });
+      assert.deepEqual(stepYearMonth(2100, 12, 1), { year: 2100, month: 12 });
+    });
+
+    test('compareYearMonth returns -1, 0, or 1 accurately', () => {
+      assert.equal(compareYearMonth({ year: 2026, month: 11 }, { year: 2026, month: 12 }), -1);
+      assert.equal(compareYearMonth({ year: 2027, month: 1 }, { year: 2026, month: 12 }), 1);
+      assert.equal(compareYearMonth({ year: 2026, month: 11 }, { year: 2026, month: 11 }), 0);
+    });
+
+    test('buildCalendarMonthGrid always returns 42 Monday-aligned cells with outside-month flags', () => {
+      // November 2026 starts on Sunday (offset 6 -> 6 trailing days from Oct 2026)
+      const nov2026 = buildCalendarMonthGrid(2026, 11);
+      assert.equal(nov2026.length, 42);
+      assert.equal(nov2026[0].key, '2026-10-26');
+      assert.equal(nov2026[0].isOutsideMonth, true);
+      assert.equal(nov2026[6].key, '2026-11-01');
+      assert.equal(nov2026[6].isOutsideMonth, false);
+      assert.equal(nov2026[35].key, '2026-11-30');
+      assert.equal(nov2026[35].isOutsideMonth, false);
+      assert.equal(nov2026[36].key, '2026-12-01');
+      assert.equal(nov2026[36].isOutsideMonth, true);
+      assert.equal(nov2026[41].key, '2026-12-06');
+
+      // January 2026 rolls back into December 2025
+      const jan2026 = buildCalendarMonthGrid(2026, 1);
+      assert.equal(jan2026.length, 42);
+      assert.equal(jan2026[0].key, '2025-12-29');
+      assert.equal(jan2026[0].isOutsideMonth, true);
+
+      // Leap year Feb 2028 includes Feb 29 as in-month
+      const feb2028 = buildCalendarMonthGrid(2028, 2);
+      assert.equal(feb2028.length, 42);
+      const leapDay = feb2028.find((c) => c.key === '2028-02-29');
+      assert.ok(leapDay);
+      assert.equal(leapDay.isOutsideMonth, false);
     });
   });
 });

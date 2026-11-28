@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { Clock, Check } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from './popover';
+import { Dialog, DialogContent, DialogTitle } from './dialog';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from './sheet';
 import { Button } from './button';
 import { cn } from '@/app/utils/cn';
@@ -11,6 +12,7 @@ import {
   parseValueToTime,
   formatTime,
   resolveDateSegmentInput,
+  computePopoverPlacement,
 } from '@/app/utils/dateTimeUtils';
 
 export { parseValueToTime };
@@ -51,11 +53,20 @@ export function TimePicker({
   const hasValue = effectiveTime !== null;
 
   const [isOpen, setIsOpen] = React.useState(false);
+  const [confirmedPulse, setConfirmedPulse] = React.useState(false);
+  const [hourPulseSeq, setHourPulseSeq] = React.useState(0);
+  const [minutePulseSeq, setMinutePulseSeq] = React.useState(0);
+  const [hourPopSeq, setHourPopSeq] = React.useState(0);
+  const [minutePopSeq, setMinutePopSeq] = React.useState(0);
+  const [placement, setPlacement] = React.useState({ mode: 'popover', side: 'bottom', align: 'start' });
   const isDesktop = useIsDesktop();
 
   const [tempHour, setTempHour] = React.useState(() => String(hour).padStart(2, '0'));
   const [tempMinute, setTempMinute] = React.useState(() => String(minute).padStart(2, '0'));
 
+  const triggerRef = React.useRef(null);
+  const openedTimeKeyRef = React.useRef('');
+  const pulseTimerRef = React.useRef(null);
   const hourListRef = React.useRef(null);
   const minuteListRef = React.useRef(null);
   const activeHourRef = React.useRef(null);
@@ -65,14 +76,51 @@ export function TimePicker({
   const freshEntryRef = React.useRef(null); // 'hour' | 'minute' | null
   const skipBlurPadRef = React.useRef(null); // 'hour' | 'minute' | null
 
+  React.useEffect(() => {
+    return () => {
+      if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
+    };
+  }, []);
+
+  const triggerConfirmedPulse = () => {
+    if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
+    setConfirmedPulse(false);
+    requestAnimationFrame(() => {
+      setConfirmedPulse(true);
+      pulseTimerRef.current = setTimeout(() => {
+        setConfirmedPulse(false);
+        pulseTimerRef.current = null;
+      }, 340);
+    });
+  };
+
+  const currentTimeKey = hasValue ? `${hour}:${minute}` : '';
+
   const handleOpenChange = (nextOpen) => {
     if (nextOpen) {
+      if (disabled) return;
+      openedTimeKeyRef.current = currentTimeKey;
       setTempHour(String(hour).padStart(2, '0'));
       setTempMinute(String(minute).padStart(2, '0'));
       freshEntryRef.current = null;
       skipBlurPadRef.current = null;
+      if (isDesktop && typeof window !== 'undefined' && triggerRef.current) {
+        const rect = triggerRef.current.getBoundingClientRect();
+        setPlacement(
+          computePopoverPlacement(
+            rect,
+            { width: window.innerWidth, height: window.innerHeight },
+            { width: 280, height: 340 }
+          )
+        );
+      }
+      setIsOpen(true);
+    } else {
+      setIsOpen(false);
+      if (currentTimeKey && currentTimeKey !== openedTimeKeyRef.current) {
+        triggerConfirmedPulse();
+      }
     }
-    setIsOpen(nextOpen);
   };
 
   // Lista de minutos: múltiplos de 5 más el minuto actual si es impar
@@ -117,6 +165,8 @@ export function TimePicker({
   const handleHourSelect = (selectedHour) => {
     const h = Number(selectedHour);
     setTempHour(selectedHour);
+    setHourPulseSeq((s) => s + 1);
+    setHourPopSeq((s) => s + 1);
     emitTimeChange(h, minute);
     requestAnimationFrame(() => {
       centerOptionInList(hourListRef.current, activeHourRef.current, 'smooth');
@@ -126,6 +176,8 @@ export function TimePicker({
   const handleMinuteSelect = (selectedMinute) => {
     const m = Number(selectedMinute);
     setTempMinute(selectedMinute);
+    setMinutePulseSeq((s) => s + 1);
+    setMinutePopSeq((s) => s + 1);
     emitTimeChange(hour, m);
     requestAnimationFrame(() => {
       centerOptionInList(minuteListRef.current, activeMinuteRef.current, 'smooth');
@@ -139,6 +191,10 @@ export function TimePicker({
     emitTimeChange(h, m);
     setTempHour(String(h).padStart(2, '0'));
     setTempMinute(String(m).padStart(2, '0'));
+    setHourPulseSeq((s) => s + 1);
+    setMinutePulseSeq((s) => s + 1);
+    setHourPopSeq((s) => s + 1);
+    setMinutePopSeq((s) => s + 1);
     requestAnimationFrame(() => {
       centerOptionInList(hourListRef.current, activeHourRef.current, 'smooth');
       centerOptionInList(minuteListRef.current, activeMinuteRef.current, 'smooth');
@@ -208,6 +264,7 @@ export function TimePicker({
         aria-label="Escribir hora"
       >
         <input
+          key={`hour-input-${hourPulseSeq}`}
           ref={hourInputRef}
           type="text"
           inputMode="numeric"
@@ -250,13 +307,14 @@ export function TimePicker({
             } else if (e.key === 'Enter') {
               e.preventDefault();
               setTempHour(String(hour).padStart(2, '0'));
-              setIsOpen(false);
+              handleOpenChange(false);
             }
           }}
-          className={digitInputClass}
+          className={cn(digitInputClass, hourPulseSeq > 0 && 'picker-display-pulse')}
         />
         <span className="text-2xl font-bold text-[var(--text-muted)]">:</span>
         <input
+          key={`minute-input-${minutePulseSeq}`}
           ref={minuteInputRef}
           type="text"
           inputMode="numeric"
@@ -300,10 +358,10 @@ export function TimePicker({
             } else if (e.key === 'Enter') {
               e.preventDefault();
               setTempMinute(String(minute).padStart(2, '0'));
-              setIsOpen(false);
+              handleOpenChange(false);
             }
           }}
-          className={digitInputClass}
+          className={cn(digitInputClass, minutePulseSeq > 0 && 'picker-display-pulse')}
         />
       </div>
 
@@ -316,7 +374,7 @@ export function TimePicker({
           </span>
           <div
             ref={hourListRef}
-            className="relative h-44 overflow-y-auto space-y-1 pr-0.5 overscroll-contain touch-pan-y"
+            className="relative h-44 overflow-y-auto space-y-1 px-0.5 py-2 overscroll-contain touch-pan-y picker-scroll-col"
           >
             {HOURS.map((hStr) => {
               const isSelected = Number(hStr) === hour;
@@ -327,9 +385,9 @@ export function TimePicker({
                   type="button"
                   onClick={() => handleHourSelect(hStr)}
                   className={cn(
-                    'w-full py-1.5 rounded-lg text-xs tabular-nums font-medium text-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50',
+                    'w-full py-1.5 rounded-lg text-xs tabular-nums font-medium text-center transition-all duration-150 active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 picker-scroll-item',
                     isSelected
-                      ? 'bg-[var(--accent)] text-white font-bold shadow-xs'
+                      ? cn('bg-[var(--accent)] text-white font-bold shadow-xs', hourPopSeq > 0 && 'picker-cell-pop')
                       : 'text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
                   )}
                 >
@@ -347,7 +405,7 @@ export function TimePicker({
           </span>
           <div
             ref={minuteListRef}
-            className="relative h-44 overflow-y-auto space-y-1 pr-0.5 overscroll-contain touch-pan-y"
+            className="relative h-44 overflow-y-auto space-y-1 px-0.5 py-2 overscroll-contain touch-pan-y picker-scroll-col"
           >
             {minutesList.map((mStr) => {
               const isSelected = Number(mStr) === minute;
@@ -358,9 +416,9 @@ export function TimePicker({
                   type="button"
                   onClick={() => handleMinuteSelect(mStr)}
                   className={cn(
-                    'w-full py-1.5 rounded-lg text-xs tabular-nums font-medium text-center transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50',
+                    'w-full py-1.5 rounded-lg text-xs tabular-nums font-medium text-center transition-all duration-150 active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 picker-scroll-item',
                     isSelected
-                      ? 'bg-[var(--accent)] text-white font-bold shadow-xs'
+                      ? cn('bg-[var(--accent)] text-white font-bold shadow-xs', minutePopSeq > 0 && 'picker-cell-pop')
                       : 'text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
                   )}
                 >
@@ -387,7 +445,7 @@ export function TimePicker({
           type="button"
           variant="default"
           size="sm"
-          onClick={() => setIsOpen(false)}
+          onClick={() => handleOpenChange(false)}
           className="rounded-lg font-semibold"
         >
           <Check className="w-3.5 h-3.5" />
@@ -399,18 +457,22 @@ export function TimePicker({
 
   const triggerContent = (
     <button
+      ref={triggerRef}
       type="button"
       disabled={disabled}
       aria-label={ariaLabel}
       data-invalid={Boolean(error) || undefined}
       onClick={() => {
-        if (!disabled) handleOpenChange(true);
+        if (!disabled && (!isDesktop || placement.mode === 'dialog')) {
+          handleOpenChange(true);
+        }
       }}
       className={cn(
         'group flex h-10 w-full items-center justify-between rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 font-sans text-sm font-medium text-[var(--text-primary)] transition-colors cursor-pointer select-none',
         'hover:border-[var(--accent)]/50 focus:outline-none focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50',
         error && 'border-[var(--destructive)] focus-visible:border-[var(--destructive)] focus-visible:ring-[var(--destructive)]/50',
         disabled && 'cursor-not-allowed opacity-50 pointer-events-none',
+        confirmedPulse && 'picker-trigger-confirmed',
         className
       )}
       {...props}
@@ -427,18 +489,38 @@ export function TimePicker({
   return (
     <div className="relative flex items-center w-full">
       {isDesktop ? (
-        <Popover open={isOpen} onOpenChange={handleOpenChange}>
-          <PopoverTrigger asChild>
+        placement.mode === 'dialog' ? (
+          <>
             {triggerContent}
-          </PopoverTrigger>
-          <PopoverContent
-            className="w-auto p-2"
-            align="start"
-            onOpenAutoFocus={(e) => e.preventDefault()}
-          >
-            {pickerContent}
-          </PopoverContent>
-        </Popover>
+            <Dialog open={isOpen} onOpenChange={handleOpenChange}>
+              <DialogContent
+                showCloseButton={false}
+                onOpenAutoFocus={(e) => e.preventDefault()}
+                className="w-auto max-w-[calc(100vw-24px)] p-3"
+              >
+                <DialogTitle className="sr-only">Seleccionar hora</DialogTitle>
+                {pickerContent}
+              </DialogContent>
+            </Dialog>
+          </>
+        ) : (
+          <Popover open={isOpen} onOpenChange={handleOpenChange}>
+            <PopoverTrigger asChild>
+              {triggerContent}
+            </PopoverTrigger>
+            <PopoverContent
+              side={placement.side}
+              align={placement.align}
+              sideOffset={6}
+              collisionPadding={12}
+              sticky="always"
+              className="w-auto p-2 max-h-[calc(100dvh-24px)] overflow-y-auto"
+              onOpenAutoFocus={(e) => e.preventDefault()}
+            >
+              {pickerContent}
+            </PopoverContent>
+          </Popover>
+        )
       ) : (
         <>
           {triggerContent}

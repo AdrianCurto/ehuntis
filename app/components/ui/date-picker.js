@@ -5,14 +5,6 @@ import {
   DateField,
   DateInput,
   DateSegment,
-  Calendar as AriaCalendar,
-  CalendarGrid,
-  CalendarGridHeader,
-  CalendarGridBody,
-  CalendarHeaderCell,
-  CalendarCell,
-  CalendarStateContext,
-  Button as AriaButton,
 } from 'react-aria-components';
 import { Calendar as CalendarIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from './popover';
@@ -23,13 +15,16 @@ import { cn } from '@/app/utils/cn';
 import { useIsDesktop } from '@/app/utils/useMediaQuery';
 import {
   SPANISH_MONTHS_SHORT,
+  SPANISH_WEEKDAYS_SHORT,
   parseValueToCalendarDate,
-  calculateMonthGridPadding,
   formatMonthYearHeading,
   buildValidCalendarDate,
   clampDayToMonth,
   resolveDateSegmentInput,
   computePopoverPlacement,
+  stepYearMonth,
+  compareYearMonth,
+  buildCalendarMonthGrid,
 } from '@/app/utils/dateTimeUtils';
 
 export { parseValueToCalendarDate };
@@ -48,60 +43,42 @@ function formatDateParts(date) {
   };
 }
 
-function CalendarHeadingToggle({ onOpenMonthPicker }) {
-  const state = React.useContext(CalendarStateContext);
-  if (!state) return null;
-  const startDate = state.visibleRange.start;
-  const text = formatMonthYearHeading(startDate.year, startDate.month);
-  return (
-    <button
-      type="button"
-      onClick={onOpenMonthPicker}
-      aria-label={`Cambiar mes o año (${text})`}
-      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-sm font-semibold text-[var(--text-primary)] font-[var(--font-display)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer select-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
-    >
-      <span>{text}</span>
-      <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-    </button>
-  );
+function toDateKey(date) {
+  if (!date) return '';
+  return `${date.year}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`;
 }
 
-function CalendarGridPadding() {
-  const state = React.useContext(CalendarStateContext);
-  if (!state) return null;
-  const { year, month } = state.visibleRange.start;
-  const { paddingWeeks } = calculateMonthGridPadding(year, month);
-
-  if (paddingWeeks === 0) return null;
-
-  return (
-    <tbody aria-hidden="true" className="pointer-events-none select-none opacity-0">
-      {Array.from({ length: paddingWeeks }).map((_, rIdx) => (
-        <tr key={`pad-${rIdx}`}>
-          {Array.from({ length: 7 }).map((_, cIdx) => (
-            <td key={cIdx} className="p-0">
-              <div className="w-8 h-8 mx-auto my-0.5" />
-            </td>
-          ))}
-        </tr>
-      ))}
-    </tbody>
-  );
+function toDatePayload(date) {
+  if (!date) return { str: null, num: null, jsDate: null, key: '' };
+  const str = toDateKey(date);
+  const num = date.year * 10000 + date.month * 100 + date.day;
+  const jsDate = new Date(date.year, date.month - 1, date.day);
+  return { str, num, jsDate, key: str };
 }
 
 export function CalendarView({
   value,
   onSelect,
+  onDraftChange,
   ariaLabel = 'Fecha',
-  className
+  className,
 }) {
   const parsedValue = React.useMemo(() => parseValueToCalendarDate(value), [value]);
   const todayDate = React.useMemo(() => getTodayCalendarDate(), []);
+  const todayKey = React.useMemo(() => toDateKey(todayDate), [todayDate]);
 
   const [draftDate, setDraftDate] = React.useState(() => parsedValue);
+  const [visibleMonth, setVisibleMonth] = React.useState(() => {
+    const base = parsedValue || todayDate;
+    return { year: base.year, month: base.month };
+  });
   const [focusedDate, setFocusedDate] = React.useState(() => parsedValue || todayDate);
-  const [anchorDay, setAnchorDay] = React.useState(() => parsedValue?.day ?? todayDate.day);
   const [viewMode, setViewMode] = React.useState('days'); // 'days' | 'months'
+
+  const [monthSlide, setMonthSlide] = React.useState({ dir: null, seq: 0 });
+  const [viewAnimSeq, setViewAnimSeq] = React.useState(0);
+  const [displayPulseSeq, setDisplayPulseSeq] = React.useState(0);
+  const [cellPopSeq, setCellPopSeq] = React.useState(0);
 
   const initialParts = React.useMemo(() => formatDateParts(parsedValue), [parsedValue]);
   const [dayInput, setDayInput] = React.useState(() => initialParts.day);
@@ -114,18 +91,17 @@ export function CalendarView({
   const yearInputRef = React.useRef(null);
   const freshEntryRef = React.useRef(null); // 'day' | 'month' | 'year' | null
   const skipBlurPadRef = React.useRef(null); // 'day' | 'month' | null
+  const touchStartRef = React.useRef(null);
+  const cellRefs = React.useRef(new Map());
 
-  const parsedValueKey = parsedValue
-    ? `${parsedValue.year}-${parsedValue.month}-${parsedValue.day}`
-    : '';
-
+  const parsedValueKey = toDateKey(parsedValue);
   const [prevValueKey, setPrevValueKey] = React.useState(parsedValueKey);
   if (parsedValueKey !== prevValueKey) {
     setPrevValueKey(parsedValueKey);
     setDraftDate(parsedValue);
     if (parsedValue) {
+      setVisibleMonth({ year: parsedValue.year, month: parsedValue.month });
       setFocusedDate(parsedValue);
-      setAnchorDay(parsedValue.day);
     }
     const parts = formatDateParts(parsedValue);
     setDayInput(parts.day);
@@ -134,14 +110,26 @@ export function CalendarView({
     setIsInputInvalid(false);
   }
 
-  const commitDate = (date) => {
-    if (!date) {
-      onSelect?.(null, null, null);
-      return;
+  const gridCells = React.useMemo(
+    () => buildCalendarMonthGrid(visibleMonth.year, visibleMonth.month),
+    [visibleMonth.year, visibleMonth.month]
+  );
+
+  const gridWeeks = React.useMemo(() => {
+    const weeks = [];
+    for (let i = 0; i < gridCells.length; i += 7) {
+      weeks.push(gridCells.slice(i, i + 7));
     }
-    const str = `${date.year}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`;
-    const num = date.year * 10000 + date.month * 100 + date.day;
-    const jsDate = new Date(date.year, date.month - 1, date.day);
+    return weeks;
+  }, [gridCells]);
+
+  const emitDraft = (date) => {
+    const { str, num, jsDate } = toDatePayload(date);
+    onDraftChange?.(str, num, jsDate);
+  };
+
+  const commitDate = (date) => {
+    const { str, num, jsDate } = toDatePayload(date);
     onSelect?.(str, num, jsDate);
   };
 
@@ -151,6 +139,24 @@ export function CalendarView({
     setMonthInput(parts.month);
     setYearInput(parts.year);
     setIsInputInvalid(false);
+  };
+
+  const navigateMonth = (targetYear, targetMonth, explicitDir = null) => {
+    if (targetYear === visibleMonth.year && targetMonth === visibleMonth.month) return;
+    const cmp = compareYearMonth({ year: targetYear, month: targetMonth }, visibleMonth);
+    const dir = explicitDir || (cmp >= 0 ? 'next' : 'prev');
+    setVisibleMonth({ year: targetYear, month: targetMonth });
+    setMonthSlide((prev) => ({ dir, seq: prev.seq + 1 }));
+    const clampedDay = clampDayToMonth(focusedDate?.day ?? 1, targetMonth, targetYear);
+    const nextFocused = buildValidCalendarDate(clampedDay, targetMonth, targetYear);
+    if (nextFocused) {
+      setFocusedDate(nextFocused);
+    }
+  };
+
+  const stepMonth = (delta) => {
+    const next = stepYearMonth(visibleMonth.year, visibleMonth.month, delta);
+    navigateMonth(next.year, next.month, delta > 0 ? 'next' : 'prev');
   };
 
   const selectAllText = (el) => {
@@ -172,8 +178,12 @@ export function CalendarView({
       if (valid) {
         setDraftDate(valid);
         setFocusedDate(valid);
-        setAnchorDay(valid.day);
+        if (valid.year !== visibleMonth.year || valid.month !== visibleMonth.month) {
+          navigateMonth(valid.year, valid.month);
+        }
         setIsInputInvalid(false);
+        setCellPopSeq((s) => s + 1);
+        emitDraft(valid);
         return valid;
       }
       setIsInputInvalid(true);
@@ -241,7 +251,6 @@ export function CalendarView({
       }
       setDraftDate(valid);
       setFocusedDate(valid);
-      setAnchorDay(valid.day);
       setIsInputInvalid(false);
       commitDate(valid);
       return;
@@ -251,60 +260,108 @@ export function CalendarView({
     }
   };
 
-  const moveToMonthYear = (targetYear, targetMonth) => {
-    const preferredDay = anchorDay || draftDate?.day || todayDate.day;
-    const clampedDay = clampDayToMonth(preferredDay, targetMonth, targetYear);
-    const nextDate = buildValidCalendarDate(clampedDay, targetMonth, targetYear);
-    if (!nextDate) return;
-    setFocusedDate(nextDate);
-    setDraftDate(nextDate);
-    syncInputsFromDate(nextDate);
-  };
-
-  const handleCalendarFocusChange = (nextFocused) => {
-    if (!nextFocused) return;
-    const monthOrYearChanged =
-      !focusedDate ||
-      nextFocused.year !== focusedDate.year ||
-      nextFocused.month !== focusedDate.month;
-    if (monthOrYearChanged) {
-      moveToMonthYear(nextFocused.year, nextFocused.month);
-    } else {
-      setFocusedDate(nextFocused);
+  const handleGridSelect = (cellDate, { confirmImmediately = false } = {}) => {
+    if (!cellDate) return;
+    if (cellDate.year !== visibleMonth.year || cellDate.month !== visibleMonth.month) {
+      navigateMonth(cellDate.year, cellDate.month);
     }
-  };
-
-  const handleGridSelect = (newDate) => {
-    setDraftDate(newDate);
-    if (newDate) {
-      setFocusedDate(newDate);
-      setAnchorDay(newDate.day);
-      syncInputsFromDate(newDate);
+    setDraftDate(cellDate);
+    setFocusedDate(cellDate);
+    syncInputsFromDate(cellDate);
+    setDisplayPulseSeq((s) => s + 1);
+    setCellPopSeq((s) => s + 1);
+    emitDraft(cellDate);
+    if (confirmImmediately) {
+      commitDate(cellDate);
     }
-    commitDate(newDate);
   };
 
   const handleSetToday = () => {
     const nowDate = getTodayCalendarDate();
     if (!nowDate) return;
+    if (nowDate.year !== visibleMonth.year || nowDate.month !== visibleMonth.month) {
+      navigateMonth(nowDate.year, nowDate.month);
+    }
     setDraftDate(nowDate);
     setFocusedDate(nowDate);
-    setAnchorDay(nowDate.day);
     syncInputsFromDate(nowDate);
-    setViewMode('days');
+    if (viewMode !== 'days') {
+      setViewMode('days');
+      setViewAnimSeq((s) => s + 1);
+    }
+    setDisplayPulseSeq((s) => s + 1);
+    setCellPopSeq((s) => s + 1);
+    emitDraft(nowDate);
+  };
+
+  const handleToggleViewMode = (nextMode) => {
+    if (viewMode === nextMode) return;
+    setViewMode(nextMode);
+    setViewAnimSeq((s) => s + 1);
   };
 
   const handleMonthGridSelect = (monthIndex) => {
-    const targetYear = focusedDate?.year ?? todayDate.year;
-    moveToMonthYear(targetYear, monthIndex);
+    navigateMonth(visibleMonth.year, monthIndex);
     setViewMode('days');
+    setViewAnimSeq((s) => s + 1);
   };
 
   const handleYearStep = (delta) => {
-    const currentYear = focusedDate?.year ?? todayDate.year;
-    const nextYear = Math.min(2100, Math.max(1900, currentYear + delta));
-    const month = focusedDate?.month ?? todayDate.month;
-    moveToMonthYear(nextYear, month);
+    const nextYear = Math.min(2100, Math.max(1900, visibleMonth.year + delta));
+    navigateMonth(nextYear, visibleMonth.month, delta > 0 ? 'next' : 'prev');
+  };
+
+  const handleCellKeyDown = (e, cellDate) => {
+    let targetDate = null;
+    if (e.key === 'ArrowLeft') targetDate = cellDate.subtract({ days: 1 });
+    else if (e.key === 'ArrowRight') targetDate = cellDate.add({ days: 1 });
+    else if (e.key === 'ArrowUp') targetDate = cellDate.subtract({ days: 7 });
+    else if (e.key === 'ArrowDown') targetDate = cellDate.add({ days: 7 });
+    else if (e.key === 'Home') {
+      const jsDow = (new Date(cellDate.year, cellDate.month - 1, cellDate.day).getDay() + 6) % 7;
+      targetDate = cellDate.subtract({ days: jsDow });
+    } else if (e.key === 'End') {
+      const jsDow = (new Date(cellDate.year, cellDate.month - 1, cellDate.day).getDay() + 6) % 7;
+      targetDate = cellDate.add({ days: 6 - jsDow });
+    } else if (e.key === 'PageUp') {
+      targetDate = cellDate.subtract({ months: 1 });
+    } else if (e.key === 'PageDown') {
+      targetDate = cellDate.add({ months: 1 });
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      handleGridSelect(cellDate);
+      return;
+    }
+
+    if (!targetDate) return;
+    e.preventDefault();
+    if (targetDate.year !== visibleMonth.year || targetDate.month !== visibleMonth.month) {
+      navigateMonth(targetDate.year, targetDate.month);
+    }
+    setFocusedDate(targetDate);
+    const targetKey = toDateKey(targetDate);
+    requestAnimationFrame(() => {
+      cellRefs.current.get(targetKey)?.focus();
+    });
+  };
+
+  const handleGridTouchStart = (e) => {
+    if (e.touches.length !== 1) return;
+    touchStartRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+    };
+  };
+
+  const handleGridTouchEnd = (e) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || !e.changedTouches?.[0]) return;
+    const dx = e.changedTouches[0].clientX - start.x;
+    const dy = e.changedTouches[0].clientY - start.y;
+    if (Math.abs(dx) >= 42 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+      stepMonth(dx < 0 ? 1 : -1);
+    }
   };
 
   const segmentInputClass = cn(
@@ -315,12 +372,25 @@ export function CalendarView({
   );
 
   const canConfirm = Boolean(draftDate) && !isInputInvalid;
+  const draftKey = toDateKey(draftDate);
+  const focusedKey = toDateKey(focusedDate);
+  const headingText = formatMonthYearHeading(visibleMonth.year, visibleMonth.month);
+  const slideClass =
+    monthSlide.dir === 'next'
+      ? 'picker-cal-slide-next'
+      : monthSlide.dir === 'prev'
+        ? 'picker-cal-slide-prev'
+        : '';
 
   return (
     <div className={cn('p-1 w-[280px] flex flex-col select-none', className)}>
       {/* Display digital editable DD / MM / AAAA */}
       <div
-        className="flex items-center justify-center gap-1.5 pb-3 mb-2 border-b border-[var(--border)]"
+        key={`display-${displayPulseSeq}`}
+        className={cn(
+          'flex items-center justify-center gap-1.5 pb-3 mb-2 border-b border-[var(--border)] rounded-xl',
+          displayPulseSeq > 0 && 'picker-display-pulse'
+        )}
         role="group"
         aria-label="Escribir fecha"
       >
@@ -466,86 +536,131 @@ export function CalendarView({
         />
       </div>
 
-      <AriaCalendar
-        aria-label={ariaLabel}
-        value={draftDate}
-        focusedValue={focusedDate}
-        onFocusChange={handleCalendarFocusChange}
-        onChange={handleGridSelect}
-        className="w-full select-none"
-      >
+      <div className="w-full select-none">
         {viewMode === 'days' ? (
-          <>
+          <div key={`view-days-${viewAnimSeq}`} className={viewAnimSeq > 0 ? 'picker-view-in' : undefined}>
             <header className="flex items-center justify-between pb-2 px-1">
-              <AriaButton
-                slot="previous"
-                className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-secondary)] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
+              <button
+                type="button"
+                onClick={() => stepMonth(-1)}
+                className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-secondary)] active:scale-90 transition-all duration-150 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
                 aria-label="Mes anterior"
               >
                 <ChevronLeft className="w-4 h-4" />
-              </AriaButton>
-              <CalendarHeadingToggle onOpenMonthPicker={() => setViewMode('months')} />
-              <AriaButton
-                slot="next"
-                className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-secondary)] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
+              </button>
+              <button
+                type="button"
+                onClick={() => handleToggleViewMode('months')}
+                aria-label={`Cambiar mes o año (${headingText})`}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-sm font-semibold text-[var(--text-primary)] font-[var(--font-display)] hover:bg-[var(--surface-hover)] active:scale-95 transition-all duration-150 cursor-pointer select-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
+              >
+                <span>{headingText}</span>
+                <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => stepMonth(1)}
+                className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-secondary)] active:scale-90 transition-all duration-150 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
                 aria-label="Mes siguiente"
               >
                 <ChevronRight className="w-4 h-4" />
-              </AriaButton>
+              </button>
             </header>
-            <div className="h-[244px]">
-              <CalendarGrid className="w-full border-collapse table-fixed [&_td]:p-0 [&_th]:p-0">
-                <CalendarGridHeader>
-                  {(day) => (
-                    <CalendarHeaderCell className="h-7 text-[11px] font-semibold text-[var(--text-muted)] text-center align-middle">
-                      {day}
-                    </CalendarHeaderCell>
-                  )}
-                </CalendarGridHeader>
-                <CalendarGridBody>
-                  {(date) => (
-                    <CalendarCell
-                      date={date}
-                      className={({ isSelected, isToday, isDisabled }) =>
-                        cn(
-                          'w-8 h-8 mx-auto flex items-center justify-center rounded-full text-xs font-medium cursor-pointer transition-colors outline-none my-0.5 focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60',
-                          isSelected && 'bg-[var(--accent)] text-white font-bold shadow-xs',
-                          !isSelected && isToday && 'border border-[var(--accent)] text-[var(--accent)] font-semibold',
-                          !isSelected && !isToday && 'hover:bg-[var(--surface-hover)] text-[var(--text-primary)]',
-                          isDisabled && 'opacity-30 pointer-events-none'
-                        )
-                      }
-                    />
-                  )}
-                </CalendarGridBody>
-                <CalendarGridPadding />
-              </CalendarGrid>
+
+            <div
+              className="h-[244px] overflow-hidden"
+              onTouchStart={handleGridTouchStart}
+              onTouchEnd={handleGridTouchEnd}
+            >
+              <table
+                key={`month-${visibleMonth.year}-${visibleMonth.month}-${monthSlide.seq}`}
+                role="grid"
+                aria-label={ariaLabel}
+                className={cn('w-full border-collapse table-fixed [&_td]:p-0 [&_th]:p-0', slideClass)}
+              >
+                <thead>
+                  <tr role="row">
+                    {SPANISH_WEEKDAYS_SHORT.map((day) => (
+                      <th
+                        key={day}
+                        scope="col"
+                        className="h-7 text-[11px] font-semibold text-[var(--text-muted)] text-center align-middle"
+                      >
+                        {day}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {gridWeeks.map((week, wIdx) => (
+                    <tr key={wIdx} role="row">
+                      {week.map((cell) => {
+                        const isSelected = cell.key === draftKey;
+                        const isToday = cell.key === todayKey;
+                        const isFocused = cell.key === focusedKey;
+                        return (
+                          <td
+                            key={cell.key}
+                            role="gridcell"
+                            aria-selected={isSelected}
+                            className="text-center align-middle"
+                          >
+                            <button
+                              ref={(node) => {
+                                if (node) cellRefs.current.set(cell.key, node);
+                                else cellRefs.current.delete(cell.key);
+                              }}
+                              type="button"
+                              tabIndex={isFocused ? 0 : -1}
+                              aria-current={isToday ? 'date' : undefined}
+                              aria-label={`${cell.date.day} de ${formatMonthYearHeading(cell.date.year, cell.date.month)}`}
+                              onClick={() => handleGridSelect(cell.date)}
+                              onDoubleClick={() => handleGridSelect(cell.date, { confirmImmediately: true })}
+                              onKeyDown={(e) => handleCellKeyDown(e, cell.date)}
+                              className={cn(
+                                'w-8 h-8 mx-auto flex items-center justify-center rounded-full text-xs font-medium tabular-nums cursor-pointer transition-all duration-150 active:scale-90 outline-none my-0.5 focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60',
+                                isSelected && 'bg-[var(--accent)] text-white font-bold shadow-xs',
+                                isSelected && cellPopSeq > 0 && 'picker-cell-pop',
+                                !isSelected && isToday && 'border border-[var(--accent)] text-[var(--accent)] font-semibold hover:bg-[var(--accent-light)]',
+                                !isSelected && !isToday && !cell.isOutsideMonth && 'hover:bg-[var(--surface-hover)] text-[var(--text-primary)]',
+                                !isSelected && !isToday && cell.isOutsideMonth && 'text-[var(--text-muted)]/75 hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]'
+                              )}
+                            >
+                              {cell.date.day}
+                            </button>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          </>
+          </div>
         ) : (
-          <>
+          <div key={`view-months-${viewAnimSeq}`} className="picker-view-in">
             <header className="flex items-center justify-between pb-2 px-1">
               <button
                 type="button"
                 onClick={() => handleYearStep(-1)}
-                className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-secondary)] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
+                className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-secondary)] active:scale-90 transition-all duration-150 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
                 aria-label="Año anterior"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
               <button
                 type="button"
-                onClick={() => setViewMode('days')}
-                aria-label={`Volver al calendario (${focusedDate?.year ?? todayDate.year})`}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-sm font-semibold text-[var(--text-primary)] font-[var(--font-display)] tabular-nums hover:bg-[var(--surface-hover)] transition-colors cursor-pointer select-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
+                onClick={() => handleToggleViewMode('days')}
+                aria-label={`Volver al calendario (${visibleMonth.year})`}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-sm font-semibold text-[var(--text-primary)] font-[var(--font-display)] tabular-nums hover:bg-[var(--surface-hover)] active:scale-95 transition-all duration-150 cursor-pointer select-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
               >
-                <span>{focusedDate?.year ?? todayDate.year}</span>
+                <span>{visibleMonth.year}</span>
                 <ChevronUp className="w-3.5 h-3.5 text-[var(--text-muted)]" />
               </button>
               <button
                 type="button"
                 onClick={() => handleYearStep(1)}
-                className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-secondary)] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
+                className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-secondary)] active:scale-90 transition-all duration-150 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
                 aria-label="Año siguiente"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -554,16 +669,15 @@ export function CalendarView({
             <div className="h-[244px] grid grid-cols-3 gap-2 py-2 content-center">
               {SPANISH_MONTHS_SHORT.map((label, idx) => {
                 const monthNum = idx + 1;
-                const activeYear = focusedDate?.year ?? todayDate.year;
-                const isSelectedMonth = focusedDate?.month === monthNum;
-                const isCurrentRealMonth = todayDate.year === activeYear && todayDate.month === monthNum;
+                const isSelectedMonth = visibleMonth.month === monthNum;
+                const isCurrentRealMonth = todayDate.year === visibleMonth.year && todayDate.month === monthNum;
                 return (
                   <button
                     key={label}
                     type="button"
                     onClick={() => handleMonthGridSelect(monthNum)}
                     className={cn(
-                      'h-11 rounded-xl text-xs font-semibold transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60',
+                      'h-11 rounded-xl text-xs font-semibold transition-all duration-150 active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60',
                       isSelectedMonth && 'bg-[var(--accent)] text-white shadow-xs',
                       !isSelectedMonth && isCurrentRealMonth && 'border border-[var(--accent)] text-[var(--accent)]',
                       !isSelectedMonth && !isCurrentRealMonth && 'text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
@@ -574,9 +688,9 @@ export function CalendarView({
                 );
               })}
             </div>
-          </>
+          </div>
         )}
-      </AriaCalendar>
+      </div>
 
       {/* Pie de acciones rápidas (alineado con TimePicker) */}
       <div className="flex items-center justify-between px-1 pt-3 mt-2 border-t border-[var(--border)]">
@@ -618,12 +732,36 @@ export function DatePicker({
   const [uncontrolledDate, setUncontrolledDate] = React.useState(() => parsedValue);
   const calendarDate = value !== undefined ? parsedValue : uncontrolledDate;
   const [isOpen, setIsOpen] = React.useState(false);
+  const [confirmedPulse, setConfirmedPulse] = React.useState(false);
   const [placement, setPlacement] = React.useState({ mode: 'popover', side: 'bottom', align: 'start' });
   const triggerRef = React.useRef(null);
+  const openedValueKeyRef = React.useRef('');
+  const pendingDraftRef = React.useRef(null);
+  const pulseTimerRef = React.useRef(null);
   const isDesktop = useIsDesktop();
+
+  React.useEffect(() => {
+    return () => {
+      if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
+    };
+  }, []);
+
+  const triggerConfirmedPulse = () => {
+    if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
+    setConfirmedPulse(false);
+    requestAnimationFrame(() => {
+      setConfirmedPulse(true);
+      pulseTimerRef.current = setTimeout(() => {
+        setConfirmedPulse(false);
+        pulseTimerRef.current = null;
+      }, 340);
+    });
+  };
 
   const openPicker = () => {
     if (disabled) return;
+    openedValueKeyRef.current = toDateKey(calendarDate);
+    pendingDraftRef.current = null;
     if (isDesktop && typeof window !== 'undefined' && triggerRef.current) {
       const rect = triggerRef.current.getBoundingClientRect();
       setPlacement(
@@ -636,10 +774,23 @@ export function DatePicker({
     setIsOpen(true);
   };
 
+  const commitValue = (str, num) => {
+    if (value === undefined) {
+      setUncontrolledDate(parseValueToCalendarDate(str));
+    }
+    onChange?.(str, num);
+  };
+
   const handleOpenChange = (nextOpen) => {
     if (nextOpen) {
       openPicker();
     } else {
+      const pending = pendingDraftRef.current;
+      pendingDraftRef.current = null;
+      if (pending && pending.key !== openedValueKeyRef.current) {
+        commitValue(pending.str, pending.num);
+        triggerConfirmedPulse();
+      }
       setIsOpen(false);
     }
   };
@@ -650,14 +801,23 @@ export function DatePicker({
       onChange?.(null, null);
       return;
     }
-    const str = `${newDate.year}-${String(newDate.month).padStart(2, '0')}-${String(newDate.day).padStart(2, '0')}`;
+    const str = toDateKey(newDate);
     const num = newDate.year * 10000 + newDate.month * 100 + newDate.day;
     onChange?.(str, num);
   };
 
+  const handleDraftChange = (str, num) => {
+    if (!str) return;
+    pendingDraftRef.current = { str, num, key: str };
+  };
+
   const handleCalendarSelect = (str, num) => {
-    onChange?.(str, num);
+    pendingDraftRef.current = null;
+    commitValue(str, num);
     setIsOpen(false);
+    if (str && str !== openedValueKeyRef.current) {
+      triggerConfirmedPulse();
+    }
   };
 
   const triggerContent = (
@@ -687,7 +847,8 @@ export function DatePicker({
         'group flex h-10 w-full items-center justify-between rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 font-sans text-sm font-medium text-[var(--text-primary)] transition-colors cursor-pointer select-none',
         'hover:border-[var(--accent)]/50 focus:outline-none focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50',
         error && 'border-[var(--destructive)] focus-visible:border-[var(--destructive)] focus-visible:ring-[var(--destructive)]/50',
-        disabled && 'cursor-not-allowed opacity-50 pointer-events-none'
+        disabled && 'cursor-not-allowed opacity-50 pointer-events-none',
+        confirmedPulse && 'picker-trigger-confirmed'
       )}
     >
       <DateField
@@ -731,6 +892,7 @@ export function DatePicker({
                 <DialogTitle className="sr-only">Seleccionar fecha</DialogTitle>
                 <CalendarView
                   value={calendarDate}
+                  onDraftChange={handleDraftChange}
                   onSelect={handleCalendarSelect}
                   ariaLabel={ariaLabel}
                 />
@@ -753,6 +915,7 @@ export function DatePicker({
             >
               <CalendarView
                 value={calendarDate}
+                onDraftChange={handleDraftChange}
                 onSelect={handleCalendarSelect}
                 ariaLabel={ariaLabel}
               />
@@ -762,13 +925,14 @@ export function DatePicker({
       ) : (
         <>
           {triggerContent}
-          <Sheet open={isOpen} onOpenChange={setIsOpen}>
+          <Sheet open={isOpen} onOpenChange={handleOpenChange}>
             <SheetContent className="p-4 pb-8 flex flex-col items-center">
               <SheetHeader className="mb-2 w-full">
                 <SheetTitle className="text-base text-center">Seleccionar fecha</SheetTitle>
               </SheetHeader>
               <CalendarView
                 value={calendarDate}
+                onDraftChange={handleDraftChange}
                 onSelect={handleCalendarSelect}
                 ariaLabel={ariaLabel}
               />
