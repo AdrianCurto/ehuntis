@@ -6,6 +6,7 @@ import dynamic from 'next/dynamic';
 import { showUndoToast } from './components/ui/undo-toast';
 import { extractSubgroupNumber, extractSubgroupKey, formatRooms } from './utils/subgroups';
 import { useTheme } from './utils/useTheme';
+import { createVirtualKeyboardState, isTextEditableTarget } from './utils/virtualKeyboardState';
 import {
   hasLocalCustomData,
   areConfigsEquivalent,
@@ -844,50 +845,70 @@ export default function Home() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    let baselineHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
-    let lastWidth = window.innerWidth;
-    let keyboardWasOpen = false;
+    const getViewportHeight = () =>
+      window.visualViewport ? window.visualViewport.height : window.innerHeight;
 
-    const updateKeyboardState = () => {
-      // Si el ancho cambia sustancialmente (rotación de pantalla), reiniciar baseline
-      if (Math.abs(window.innerWidth - lastWidth) > 50) {
-        lastWidth = window.innerWidth;
-        baselineHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
-        document.documentElement.removeAttribute('data-keyboard-open');
-        keyboardWasOpen = false;
-        return;
-      }
+    const keyboardState = createVirtualKeyboardState({
+      height: getViewportHeight(),
+      width: window.innerWidth,
+    });
 
-      const currentH = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    let pendingFallbackTimer = null;
+    let desktopCheckTimer = null;
+    let focusOutTimers = [];
 
-      // Si la altura actual es mayor que la base conocida, actualizar baseline
-      if (currentH > baselineHeight) {
-        baselineHeight = currentH;
-      }
-
-      // Comprobación de si el teclado está físicamente desplegado:
-      // La contracción de altura por teclado virtual en móvil siempre es > 140px
-      const diff = baselineHeight - currentH;
-      const isKeyboardOpen = diff > 140;
-
-      if (isKeyboardOpen) {
+    const setKeyboardOpenAttr = (open) => {
+      if (open) {
         document.documentElement.setAttribute('data-keyboard-open', 'true');
         document.body?.setAttribute('data-keyboard-open', 'true');
-        keyboardWasOpen = true;
       } else {
         document.documentElement.removeAttribute('data-keyboard-open');
         document.body?.removeAttribute('data-keyboard-open');
-        // Si el teclado se acaba de cerrar (p. ej. botón atrás o gesto de cerrar teclado en Android):
-        if (keyboardWasOpen) {
-          keyboardWasOpen = false;
-          // Desenfocar el campo activo para que no quede el cursor huérfano
-          // y la barra inferior sea accesible de inmediato
-          const active = document.activeElement;
-          if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
-            active.blur();
-          }
+      }
+    };
+
+    const clearPendingFallbackTimer = () => {
+      if (pendingFallbackTimer !== null) {
+        clearTimeout(pendingFallbackTimer);
+        pendingFallbackTimer = null;
+      }
+    };
+
+    const clearDesktopCheckTimer = () => {
+      if (desktopCheckTimer !== null) {
+        clearTimeout(desktopCheckTimer);
+        desktopCheckTimer = null;
+      }
+    };
+
+    const clearFocusOutTimers = () => {
+      for (const timerId of focusOutTimers) {
+        clearTimeout(timerId);
+      }
+      focusOutTimers = [];
+    };
+
+    const applyResult = (result) => {
+      setKeyboardOpenAttr(result.keyboardOpenAttr);
+      if (result.cancelPendingFallback) {
+        clearPendingFallbackTimer();
+      }
+      if (result.shouldBlurActive) {
+        // Si el teclado físicamente abierto se acaba de cerrar (p. ej. botón atrás en Android),
+        // desenfocar el campo activo para evitar cursor huérfano y devolver la barra inferior.
+        const active = document.activeElement;
+        if (isTextEditableTarget(active)) {
+          active.blur();
         }
       }
+    };
+
+    const updateKeyboardState = () => {
+      const result = keyboardState.onViewportChange({
+        height: getViewportHeight(),
+        width: window.innerWidth,
+      });
+      applyResult(result);
     };
 
     if (window.visualViewport) {
@@ -897,42 +918,65 @@ export default function Home() {
     window.addEventListener('resize', updateKeyboardState);
 
     const handleFocusIn = (e) => {
-      const tag = e.target?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) {
-        // En móviles o dispositivos táctiles, ocultar la barra sincrónicamente al instante (0ms)
-        // para evitar el microparpadeo mientras el teclado virtual se despliega
-        const isTouch = window.matchMedia('(hover: none) and (pointer: coarse)').matches ||
-          (('ontouchstart' in window) && !window.matchMedia('(hover: hover)').matches);
+      if (!isTextEditableTarget(e.target)) return;
 
-        if (isTouch) {
-          document.documentElement.setAttribute('data-keyboard-open', 'true');
-          document.body?.setAttribute('data-keyboard-open', 'true');
-          keyboardWasOpen = true;
+      // Cancelar cualquier comprobación atrasada de un focusout/focusin previo
+      clearFocusOutTimers();
+      clearPendingFallbackTimer();
+      clearDesktopCheckTimer();
 
-          // Si tras 450ms no ha habido contracción física del viewport (p. ej. teclado físico bluetooth), restaurar
-          setTimeout(() => {
-            const currentH = window.visualViewport ? window.visualViewport.height : window.innerHeight;
-            if (baselineHeight - currentH < 100) {
-              document.documentElement.removeAttribute('data-keyboard-open');
-              document.body?.removeAttribute('data-keyboard-open');
-              keyboardWasOpen = false;
-            }
-          }, 450);
-        } else {
-          setTimeout(updateKeyboardState, 150);
-        }
+      // En móviles o dispositivos táctiles, ocultar la barra sincrónicamente al instante (0ms)
+      // para evitar el microparpadeo mientras el teclado virtual se despliega
+      const isTouch = window.matchMedia('(hover: none) and (pointer: coarse)').matches ||
+        (('ontouchstart' in window) && !window.matchMedia('(hover: hover)').matches);
+
+      const result = keyboardState.onFocusIn({ isTouch });
+      setKeyboardOpenAttr(result.keyboardOpenAttr);
+
+      if (result.schedulePendingFallback) {
+        // Si tras 450ms no ha habido contracción física del viewport (p. ej. teclado físico bluetooth), restaurar sin blur()
+        pendingFallbackTimer = setTimeout(() => {
+          pendingFallbackTimer = null;
+          const fallbackRes = keyboardState.onPendingFallback({ height: getViewportHeight() });
+          setKeyboardOpenAttr(fallbackRes.keyboardOpenAttr);
+        }, 450);
+      } else if (result.scheduleDesktopCheck) {
+        desktopCheckTimer = setTimeout(() => {
+          desktopCheckTimer = null;
+          updateKeyboardState();
+        }, 150);
       }
     };
 
-    const handleFocusOut = () => {
-      setTimeout(updateKeyboardState, 100);
-      setTimeout(updateKeyboardState, 300);
+    const handleFocusOut = (e) => {
+      // Solo reaccionar cuando sale el foco de un campo editable y no va directo a otro campo editable
+      if (!isTextEditableTarget(e.target)) return;
+      if (isTextEditableTarget(e.relatedTarget)) return;
+
+      clearFocusOutTimers();
+      const scheduleCheck = (delayMs) => {
+        const timerId = setTimeout(() => {
+          const result = keyboardState.onFocusOutCheck({
+            height: getViewportHeight(),
+            width: window.innerWidth,
+            hasActiveTextInput: isTextEditableTarget(document.activeElement),
+          });
+          setKeyboardOpenAttr(result.keyboardOpenAttr);
+        }, delayMs);
+        focusOutTimers.push(timerId);
+      };
+
+      scheduleCheck(100);
+      scheduleCheck(300);
     };
 
     window.addEventListener('focusin', handleFocusIn);
     window.addEventListener('focusout', handleFocusOut);
 
     return () => {
+      clearPendingFallbackTimer();
+      clearDesktopCheckTimer();
+      clearFocusOutTimers();
       if (window.visualViewport) {
         window.visualViewport.removeEventListener('resize', updateKeyboardState);
         window.visualViewport.removeEventListener('scroll', updateKeyboardState);
