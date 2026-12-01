@@ -32,6 +32,7 @@ import {
   CalendarCheck,
   SlidersHorizontal,
   MoreHorizontal,
+  RefreshCw,
   Settings as SettingsIcon
 } from 'lucide-react';
 import {
@@ -88,6 +89,20 @@ function getRelativeDateLabel(dateNum, todayNum, isWeekly) {
 
 const MONTHS_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
+function formatLastUpdated(timestamp) {
+  if (!timestamp || typeof timestamp !== 'number') return null;
+  const diffMs = Date.now() - timestamp;
+  if (diffMs < 60 * 1000) return 'hace un momento';
+  const diffMin = Math.floor(diffMs / (60 * 1000));
+  if (diffMin < 60) return `hace ${diffMin} min`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return `hace ${diffHours} h`;
+  const date = new Date(timestamp);
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  return `${date.getDate()} ${MONTHS_SHORT[date.getMonth()]}, ${hh}:${mm}`;
+}
+
 const SORT_OPTIONS = [
   { id: 'date-asc', label: 'Próximas primero', icon: CalendarIcon },
   { id: 'date-desc', label: 'Más lejanas primero', icon: CalendarDays },
@@ -115,6 +130,11 @@ export default function SettingsView({
   onRenameConfig,
   onDuplicateConfig,
   onDeleteConfig,
+
+  onForceRefresh,
+  isRefreshingTimetable = false,
+  hasActiveGroups = false,
+  lastTimetableUpdate = null,
 
   timetableByGroup,
   availableSubgroupsBySubject = {},
@@ -501,7 +521,7 @@ export default function SettingsView({
           <div className="settings-header-icon">
             <SettingsIcon size={20} strokeWidth={2.4} />
           </div>
-          <div>
+          <div className="min-w-0">
             <h1 className="settings-title text-[1.125rem] sm:text-[1.25rem] font-extrabold m-0 leading-tight">
               Ajustes y Personalización
             </h1>
@@ -510,6 +530,39 @@ export default function SettingsView({
             </p>
           </div>
         </div>
+        {hasActiveGroups && onForceRefresh && (() => {
+          const lastUpdatedLabel = formatLastUpdated(lastTimetableUpdate);
+          const tooltipText = isRefreshingTimetable
+            ? 'Actualizando horarios desde WebUntis...'
+            : lastUpdatedLabel
+              ? `Actualizar horarios desde WebUntis · Última actualización: ${lastUpdatedLabel}`
+              : 'Actualizar horarios desde WebUntis';
+          return (
+            <button
+              type="button"
+              onClick={onForceRefresh}
+              disabled={isRefreshingTimetable}
+              aria-busy={isRefreshingTimetable}
+              aria-label={tooltipText}
+              title={tooltipText}
+              className={`touch-target-44 shrink-0 inline-flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:h-9 sm:px-3 rounded-[10px] sm:rounded-[var(--radius-md)] border text-xs font-semibold transition-colors duration-150 cursor-pointer disabled:cursor-wait focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60 focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--bg)] ${
+                isRefreshingTimetable
+                  ? 'bg-[var(--accent-light)] border-[var(--accent)]/30 text-[var(--accent)]'
+                  : 'bg-[var(--bg-secondary)] border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] hover:border-[var(--accent)]/35 active:scale-[0.97]'
+              }`}
+            >
+              <RefreshCw
+                size={15}
+                strokeWidth={2.2}
+                aria-hidden="true"
+                className={`settings-refresh-icon shrink-0${isRefreshingTimetable ? ' is-spinning' : ''}`}
+              />
+              <span className="hidden sm:inline">
+                {isRefreshingTimetable ? 'Actualizando…' : 'Actualizar'}
+              </span>
+            </button>
+          );
+        })()}
       </div>
 
       {/* ── Modern Segmented Nav ────────────────────────────────────────────── */}

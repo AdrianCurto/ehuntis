@@ -341,6 +341,10 @@ export default function Home() {
 
   const [semesterTimetable, setSemesterTimetable] = useState(() => getInitialSemesterTimetable(configs, activeConfigId));
   const [loadingTimetable, setLoadingTimetable] = useState(false);
+  const [lastTimetableUpdate, setLastTimetableUpdate] = useState(() => {
+    const parsedLast = readStoredJson(LAST_TIMETABLE_CACHE_KEY, null);
+    return typeof parsedLast?.timestamp === 'number' ? parsedLast.timestamp : null;
+  });
   const [initDone] = useState(true);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
 
@@ -360,6 +364,7 @@ export default function Home() {
     return getWeekMonday(target);
   });
   const forceNextFetchRef = useRef(false);
+  const manualRefreshRef = useRef(false);
   const [selectedDay, setSelectedDay] = useState(null);
   const [isDayView, setIsDayView] = useState(false);
 
@@ -1478,6 +1483,8 @@ export default function Home() {
 
       const isForce = forceNextFetchRef.current;
       forceNextFetchRef.current = false;
+      const isManual = manualRefreshRef.current;
+      manualRefreshRef.current = false;
 
       let hasFreshCache = false;
 
@@ -1488,6 +1495,9 @@ export default function Home() {
             const parsed = JSON.parse(cached);
             if (Array.isArray(parsed?.data)) {
               setSemesterTimetable(parsed.data);
+              if (typeof parsed.timestamp === 'number') {
+                setLastTimetableUpdate(parsed.timestamp);
+              }
               // Stale-While-Revalidate: si la caché local tiene menos de 2 horas, se considera fresca.
               // Si tiene más de 2 horas, mostramos parsed.data inmediatamente (0ms)
               // y a continuación revalidamos en segundo plano con la API de Vercel.
@@ -1536,22 +1546,33 @@ export default function Home() {
             if (d.length < 10) {
               console.warn('[EHUntis] Timetable fetch returned suspiciously few lessons (' + d.length + '). Not overwriting cache.');
               setSemesterTimetable(prev => prev.length === 0 ? d : prev);
+              if (isManual) {
+                toast.warning('WebUntis devolvió datos incompletos; se mantiene tu horario guardado');
+              }
               return;
             }
+            const now = Date.now();
             setSemesterTimetable(d);
+            setLastTimetableUpdate(now);
             try {
               const cachePayload = {
-                timestamp: Date.now(),
+                timestamp: now,
                 data: d
               };
               localStorage.setItem(cacheKey, JSON.stringify(cachePayload));
               localStorage.setItem(LAST_TIMETABLE_CACHE_KEY, JSON.stringify(cachePayload));
             } catch (_) {}
+            if (isManual) {
+              toast.success('Horario actualizado');
+            }
           }
         })
         .catch(err => {
           if (err.name === 'AbortError') return;
           console.error('Timetable fetch error:', err);
+          if (isManual) {
+            toast.error('No se pudo actualizar el horario. Revisa tu conexión e inténtalo de nuevo.');
+          }
         })
         .finally(() => {
           if (!abortController.signal.aborted) {
@@ -1584,19 +1605,11 @@ export default function Home() {
   }, [semesterTimetable]);
 
   const forceRefreshTimetable = useCallback(() => {
-    try {
-      const keysToRemove = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && (key.startsWith('ehuntis_timetable_cache_') || key === LAST_TIMETABLE_CACHE_KEY)) {
-          keysToRemove.push(key);
-        }
-      }
-      keysToRemove.forEach(k => localStorage.removeItem(k));
-    } catch(e) {}
+    if (loadingTimetable || activeGroups.length === 0) return;
     forceNextFetchRef.current = true;
+    manualRefreshRef.current = true;
     setRefreshTrigger(prev => prev + 1);
-  }, []);
+  }, [loadingTimetable, activeGroups.length]);
 
   // ── Subjects & Subgroups Index across entire year/semester ──────────────────
   const { timetableByGroup, availableSubgroupsBySubject } = useMemo(() => {
@@ -2619,6 +2632,8 @@ export default function Home() {
 
           onForceRefresh={forceRefreshTimetable}
           isRefreshingTimetable={loadingTimetable}
+          hasActiveGroups={activeGroups.length > 0}
+          lastTimetableUpdate={lastTimetableUpdate}
           timetableByGroup={timetableByGroup}
           availableSubgroupsBySubject={availableSubgroupsBySubject}
 

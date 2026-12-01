@@ -1195,11 +1195,6 @@ html, body {
   background: var(--border);
 }
 
-.refresh-btn.is-refreshing {
-  background: var(--accent-light);
-  border-color: var(--accent);
-}
-
 .spin {
   animation: spin 0.9s linear infinite;
 }
@@ -3713,6 +3708,17 @@ html, body {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
+}
+
+.settings-refresh-icon.is-spinning {
+  animation: spin 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-refresh-icon.is-spinning {
+    animation-duration: 6s;
+  }
 }
 
 .settings-header-icon {
