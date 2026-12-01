@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
-import { showUndoToast, showStatusPillToast } from './components/ui/undo-toast';
+import { showUndoToast, showToast } from './components/ui/undo-toast';
 import { extractSubgroupNumber, extractSubgroupKey, formatRooms } from './utils/subgroups';
 import { useTheme } from './utils/useTheme';
 import { createVirtualKeyboardState, isTextEditableTarget } from './utils/virtualKeyboardState';
@@ -30,7 +30,6 @@ import {
   reconcileLessonOverrides,
   areLessonsIdentical,
 } from './utils/lessonOverrides';
-import { toast } from 'sonner';
 import {
   captureLessonOverrideRemoval,
   captureLessonUnswap,
@@ -1547,7 +1546,7 @@ export default function Home() {
               console.warn('[EHUntis] Timetable fetch returned suspiciously few lessons (' + d.length + '). Not overwriting cache.');
               setSemesterTimetable(prev => prev.length === 0 ? d : prev);
               if (isManual) {
-                showStatusPillToast({ message: 'Sin cambios nuevos; se mantiene tu horario', variant: 'warning' });
+                showToast({ message: 'Sin cambios nuevos; se mantiene tu horario', variant: 'warning', id: 'timetable-refresh' });
               }
               return;
             }
@@ -1563,7 +1562,7 @@ export default function Home() {
               localStorage.setItem(LAST_TIMETABLE_CACHE_KEY, JSON.stringify(cachePayload));
             } catch (_) {}
             if (isManual) {
-              showStatusPillToast({ message: 'Horario actualizado', variant: 'success' });
+              showToast({ message: 'Horario actualizado', variant: 'success', id: 'timetable-refresh' });
             }
           }
         })
@@ -1571,7 +1570,7 @@ export default function Home() {
           if (err.name === 'AbortError') return;
           console.error('Timetable fetch error:', err);
           if (isManual) {
-            showStatusPillToast({ message: 'No se pudo actualizar el horario', variant: 'error' });
+            showToast({ message: 'No se pudo actualizar el horario', variant: 'error', id: 'timetable-refresh' });
           }
         })
         .finally(() => {
@@ -1878,7 +1877,7 @@ export default function Home() {
         return;
       }
       if (areLessonsIdentical(calendarSwapOrigin, lesson)) {
-        toast.info('No se pueden intercambiar dos clases idénticas (misma asignatura, tipo, profesor y aula)');
+        showToast({ message: 'No puedes intercambiar dos clases idénticas', variant: 'info', id: 'swap-identical' });
         return;
       }
       setCalendarSwapTarget(lesson);

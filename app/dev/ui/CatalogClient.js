@@ -50,7 +50,7 @@ import {
   getSubjectColorStyle,
 } from '@/app/utils/colorLogic';
 import { useTheme } from '@/app/utils/useTheme';
-import { toast } from 'sonner';
+import { showToast } from '@/app/components/ui/undo-toast';
 
 export default function CatalogClient() {
   const { resolvedTheme, setTheme } = useTheme();
@@ -279,7 +279,7 @@ export default function CatalogClient() {
                     onAdd={(newCat) => {
                       setCategories((prev) => [...prev, newCat]);
                       setSelectedChip(newCat);
-                      toast.success(`Etiqueta "${newCat}" añadida`);
+                      showToast({ message: `Etiqueta "${newCat}" añadida`, variant: 'success' });
                     }}
                   />
                 </div>
@@ -492,7 +492,7 @@ export default function CatalogClient() {
             targetDate={new Date('2026-11-17T09:00:00')}
             isDark={isDark}
             onSave={(payload) => {
-              toast.success(`Evento "${payload.title}" guardado`);
+              showToast({ message: `Evento "${payload.title}" guardado`, variant: 'success' });
               setActiveModal(null);
             }}
             onClose={() => setActiveModal(null)}
@@ -504,11 +504,11 @@ export default function CatalogClient() {
             event={mockRecurringCustomEvent}
             isDark={isDark}
             onSave={(payload, mode) => {
-              toast.success(`Serie semanal actualizada (${mode})`);
+              showToast({ message: `Serie semanal actualizada (${mode})`, variant: 'success' });
               setActiveModal(null);
             }}
             onDelete={(id, date, mode) => {
-              toast.success(`Instancia eliminada (${mode})`);
+              showToast({ message: `Instancia eliminada (${mode})`, variant: 'success' });
               setActiveModal(null);
             }}
             onClose={() => setActiveModal(null)}
@@ -521,7 +521,7 @@ export default function CatalogClient() {
             isDark={isDark}
             onEdit={() => setActiveModal('custom-event-edit')}
             onDelete={() => setActiveModal(null)}
-            onRestore={() => toast.success('Evento restaurado')}
+            onRestore={() => showToast({ message: 'Evento restaurado', variant: 'success' })}
             onClose={() => setActiveModal(null)}
           />
         )}
@@ -530,10 +530,10 @@ export default function CatalogClient() {
           <LessonModal
             lesson={mockLesson}
             isDark={isDark}
-            onToggleCancelled={() => toast.success('Estado de cancelación cambiado')}
+            onToggleCancelled={() => showToast({ message: 'Estado de cancelación cambiado', variant: 'success' })}
             onOpenEdit={() => setActiveModal('edit-lesson')}
             onOpenSwap={() => setActiveModal('swap-lesson')}
-            onResetOverride={() => toast.success('Clase restablecida')}
+            onResetOverride={() => showToast({ message: 'Clase restablecida', variant: 'success' })}
             onClose={() => setActiveModal(null)}
           />
         )}
@@ -550,7 +550,7 @@ export default function CatalogClient() {
             }}
             isDark={isDark}
             onResolveDrift={(_, action) => {
-              toast.success(`Drift resuelto: ${action}`);
+              showToast({ message: `Drift resuelto: ${action}`, variant: 'success' });
               setActiveModal(null);
             }}
             onClose={() => setActiveModal(null)}
@@ -562,11 +562,11 @@ export default function CatalogClient() {
             lesson={mockEditedLesson}
             isDark={isDark}
             onSave={(_, edits) => {
-              toast.success('Clase personalizada guardada');
+              showToast({ message: 'Clase personalizada guardada', variant: 'success' });
               setActiveModal(null);
             }}
             onResetOverride={() => ({ restored: true })}
-            onRestoreOverride={() => toast.success('Cambios restaurados')}
+            onRestoreOverride={() => showToast({ message: 'Cambios restaurados', variant: 'success' })}
             onClose={() => setActiveModal(null)}
           />
         )}
@@ -577,7 +577,7 @@ export default function CatalogClient() {
             targetLesson={mockSwapCandidates[0]}
             isDark={isDark}
             onSwap={() => {
-              toast.success('Intercambio de horario completado');
+              showToast({ message: 'Intercambio de horario completado', variant: 'success' });
               setActiveModal(null);
             }}
             onClose={() => setActiveModal(null)}
@@ -595,7 +595,7 @@ export default function CatalogClient() {
             variant="destructive"
             icon={RotateCcw}
             onConfirm={() => {
-              toast.success('Acción confirmada');
+              showToast({ message: 'Acción confirmada', variant: 'success' });
               setActiveModal(null);
             }}
           />

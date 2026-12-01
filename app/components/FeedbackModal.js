@@ -22,7 +22,7 @@ import {
   AlertCircle,
   ExternalLink,
 } from 'lucide-react';
-import { showSuccessToast } from './ui/undo-toast';
+import { showToast } from './ui/undo-toast';
 import posthog from 'posthog-js';
 
 const COOLDOWN_KEY = 'ehuntis_feedback_cooldown_until';
@@ -211,9 +211,10 @@ export default function FeedbackModal({
         setWebsite('');
         setIsSubmitting(false);
         onOpenChange(false);
-        showSuccessToast({
-          title: 'Mensaje enviado',
-          message: 'Gracias por ayudarnos a mejorar EHUntis.',
+        showToast({
+          message: 'Mensaje enviado · ¡Gracias por ayudarnos!',
+          variant: 'success',
+          duration: 3500,
         });
       } catch (err) {
         console.error('Error de red al enviar feedback:', err);

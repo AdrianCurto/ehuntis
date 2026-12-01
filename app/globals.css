@@ -4548,7 +4548,13 @@ html, body {
   animation-name: toastProgressShrink;
   animation-timing-function: linear;
   animation-fill-mode: forwards;
-  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .undo-toast-progress {
+    animation: none;
+    opacity: 0.45;
+  }
 }
 
 [data-sonner-toaster] {
