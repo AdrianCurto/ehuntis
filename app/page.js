@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
-import { showUndoToast } from './components/ui/undo-toast';
+import { showUndoToast, showStatusPillToast } from './components/ui/undo-toast';
 import { extractSubgroupNumber, extractSubgroupKey, formatRooms } from './utils/subgroups';
 import { useTheme } from './utils/useTheme';
 import { createVirtualKeyboardState, isTextEditableTarget } from './utils/virtualKeyboardState';
@@ -1547,7 +1547,7 @@ export default function Home() {
               console.warn('[EHUntis] Timetable fetch returned suspiciously few lessons (' + d.length + '). Not overwriting cache.');
               setSemesterTimetable(prev => prev.length === 0 ? d : prev);
               if (isManual) {
-                toast.warning('WebUntis devolvió datos incompletos; se mantiene tu horario guardado');
+                showStatusPillToast({ message: 'Sin cambios nuevos; se mantiene tu horario', variant: 'warning' });
               }
               return;
             }
@@ -1563,7 +1563,7 @@ export default function Home() {
               localStorage.setItem(LAST_TIMETABLE_CACHE_KEY, JSON.stringify(cachePayload));
             } catch (_) {}
             if (isManual) {
-              toast.success('Horario actualizado');
+              showStatusPillToast({ message: 'Horario actualizado', variant: 'success' });
             }
           }
         })
@@ -1571,7 +1571,7 @@ export default function Home() {
           if (err.name === 'AbortError') return;
           console.error('Timetable fetch error:', err);
           if (isManual) {
-            toast.error('No se pudo actualizar el horario. Revisa tu conexión e inténtalo de nuevo.');
+            showStatusPillToast({ message: 'No se pudo actualizar el horario', variant: 'error' });
           }
         })
         .finally(() => {
@@ -2448,6 +2448,7 @@ export default function Home() {
               onPickDate={handlePickDate}
               minDate={academicBounds.minDate}
               maxDate={academicBounds.maxDate}
+              isUpdating={loadingTimetable && activeGroups.length > 0}
             />
           )}
 
@@ -2522,13 +2523,6 @@ export default function Home() {
               </div>
             );
           })()}
-
-          {loadingTimetable && activeGroups.length > 0 && (
-            <div className="updating-pill" aria-live="polite">
-              <div className="spinner" style={{ width: 14, height: 14, borderLeftColor: 'var(--accent)' }} />
-              Actualizando...
-            </div>
-          )}
 
           {!loadingTimetable && activeGroups.length === 0 && customEvents.length === 0 && (
             selectedGroups.length === 0 ? (

@@ -45,6 +45,7 @@ function WeekHeader({
   maxDate,
   prevWeekDates: prevWeekDatesProp = null,
   nextWeekDates: nextWeekDatesProp = null,
+  isUpdating = false,
 }) {
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const openedDateKeyRef = useRef('');
@@ -253,6 +254,12 @@ function WeekHeader({
           )}
         </div>
       </div>
+
+      {isUpdating && (
+        <div className="week-nav-progress" role="progressbar" aria-label="Actualizando horario">
+          <div className="week-nav-progress-bar" />
+        </div>
+      )}
     </div>
   );
 }

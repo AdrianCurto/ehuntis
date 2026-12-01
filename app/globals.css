@@ -153,6 +153,7 @@ html, body {
 
 /* ─── Week Navigator ─────────────────────────────────────── */
 .week-nav {
+  position: relative;
   display: flex;
   align-items: center;
   background: var(--bg);
@@ -160,6 +161,53 @@ html, body {
   flex-shrink: 0;
   user-select: none;
   overflow: hidden;
+}
+
+.week-nav-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 20;
+  background: transparent;
+}
+
+.week-nav-progress-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 36%;
+  border-radius: 999px;
+  background: var(--accent);
+  animation: weekNavProgressSlide 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes weekNavProgressSlide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(310%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .week-nav-progress-bar {
+    width: 100%;
+    animation: weekNavProgressPulse 2.4s ease-in-out infinite;
+  }
+}
+
+@keyframes weekNavProgressPulse {
+  0%, 100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.85;
+  }
 }
 
 .week-nav-range {
@@ -2025,24 +2073,6 @@ html, body {
   align-items: center;
   justify-content: center;
   padding: 40px;
-}
-
-.updating-pill {
-  position: absolute;
-  left: 50%;
-  bottom: calc(var(--tab-bar-h) + 12px + env(safe-area-inset-bottom, 0px));
-  transform: translateX(-50%);
-  background: var(--surface);
-  padding: 7px 12px;
-  border-radius: 999px;
-  font-size: 12px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  box-shadow: 0 4px 14px rgba(0,0,0,0.12);
-  z-index: 35;
-  border: 1px solid var(--border);
-  pointer-events: none;
 }
 
 @keyframes spin { to { transform: rotate(360deg); } }

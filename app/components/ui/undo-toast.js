@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { Undo2, X, CheckCircle2 } from 'lucide-react';
+import { Undo2, X, CheckCircle2, AlertCircle, AlertTriangle } from 'lucide-react';
 
 export const DEFAULT_UNDO_TOAST_DURATION = 5000;
 
@@ -320,6 +320,61 @@ export function showSuccessToast({
     {
       id,
       duration: Infinity,
+      dismissible: true,
+    }
+  );
+}
+
+const STATUS_PILL_VARIANTS = {
+  success: {
+    Icon: CheckCircle2,
+    iconClass: 'text-emerald-600 dark:text-emerald-400',
+    defaultDuration: 2600,
+  },
+  warning: {
+    Icon: AlertTriangle,
+    iconClass: 'text-amber-600 dark:text-amber-400',
+    defaultDuration: 3500,
+  },
+  error: {
+    Icon: AlertCircle,
+    iconClass: 'text-rose-600 dark:text-rose-400',
+    defaultDuration: 4000,
+  },
+};
+
+/**
+ * Muestra una mini-cápsula compacta y discreta para estados breves (p. ej. actualización de horario).
+ */
+export function showStatusPillToast({
+  message,
+  variant = 'success',
+  duration,
+  id = 'timetable-refresh',
+} = {}) {
+  if (!message) return null;
+  const config = STATUS_PILL_VARIANTS[variant] || STATUS_PILL_VARIANTS.success;
+  const Icon = config.Icon;
+  const resolvedDuration = typeof duration === 'number' ? duration : config.defaultDuration;
+
+  announceToast(message, false);
+  return toast.custom(
+    () => (
+      <div
+        role="status"
+        aria-live="polite"
+        className="w-fit max-w-[calc(100vw-32px)] inline-flex items-center gap-2 rounded-full px-3.5 py-2 border border-[var(--border)] dark:border-white/12 bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-[0_8px_24px_rgba(15,23,42,0.14)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.55)] select-none"
+        style={{ fontFamily: 'var(--font-body)' }}
+      >
+        <Icon className={`w-4 h-4 shrink-0 ${config.iconClass}`} strokeWidth={2.3} aria-hidden="true" />
+        <span className="text-[13px] font-semibold leading-none tracking-[-0.01em] truncate">
+          {message}
+        </span>
+      </div>
+    ),
+    {
+      id,
+      duration: resolvedDuration,
       dismissible: true,
     }
   );
