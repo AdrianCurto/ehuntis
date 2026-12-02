@@ -212,7 +212,7 @@ export default function FeedbackModal({
         setIsSubmitting(false);
         onOpenChange(false);
         showToast({
-          message: 'Mensaje enviado · ¡Gracias por ayudarnos!',
+          message: 'Mensaje enviado · ¡Gracias!',
           variant: 'success',
           duration: 3500,
         });
@@ -311,7 +311,7 @@ export default function FeedbackModal({
               />
               {type === 'question' && !contact.trim() && (
                 <p className="text-[11px] text-[var(--text-secondary)] mt-1">
-                  Deja un contacto si necesitas que te respondamos.
+                  Deja un contacto si necesitas respuesta.
                 </p>
               )}
             </div>

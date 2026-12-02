@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { AlertCircle, RotateCcw } from 'lucide-react';
+import { useState, useRef } from 'react';
+import { RotateCcw } from 'lucide-react';
 import {
   ResponsiveModal,
   ResponsiveModalContent,
@@ -74,8 +74,9 @@ export default function EditLessonModal({
   const [roomsStr, setRoomsStr] = useState(() => formatRooms(lesson?.rooms));
   const [notes, setNotes] = useState(() => lesson?.notes || '');
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
-  const [error, setError] = useState('');
-  const [errorField, setErrorField] = useState(null); // 'time' | 'date' | null
+  const [fieldErrors, setFieldErrors] = useState({});
+  const timeFieldRef = useRef(null);
+  const dateFieldRef = useRef(null);
 
   if (!lesson) return null;
 
@@ -133,8 +134,7 @@ export default function EditLessonModal({
 
   const handleStartTimeChange = (newStart) => {
     setStartTimeStr(newStart);
-    setError('');
-    setErrorField(null);
+    setFieldErrors((prev) => (prev.time ? { ...prev, time: undefined } : prev));
     const startNum = timeStringToNumber(newStart);
     const endNum = timeStringToNumber(endTimeStr);
     if (endNum <= startNum) {
@@ -155,27 +155,35 @@ export default function EditLessonModal({
     setEndTimeStr(timeNumberToString(officialEndNum));
     setRoomsStr(officialRoomsStr);
     setNotes('');
-    setError('');
-    setErrorField(null);
+    setFieldErrors({});
   };
 
   const handleSubmit = (e) => {
     e.preventDefault();
     const startNum = timeStringToNumber(startTimeStr);
     const endNum = timeStringToNumber(endTimeStr);
-
-    if (endNum <= startNum) {
-      setError('La hora de fin debe ser posterior a la hora de inicio.');
-      setErrorField('time');
-      return;
-    }
-
     const newDateNum = dateStringToNumber(dateStr);
+
+    const nextFieldErrors = {};
+    if (endNum <= startNum) {
+      nextFieldErrors.time = 'La hora de fin debe ser posterior a la hora de inicio.';
+    }
     if (!newDateNum) {
-      setError('Por favor, selecciona una fecha válida.');
-      setErrorField('date');
+      nextFieldErrors.date = 'Selecciona una fecha válida.';
+    }
+
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
+      const firstErrorTarget = nextFieldErrors.time
+        ? timeFieldRef.current
+        : dateFieldRef.current;
+      requestAnimationFrame(() => {
+        firstErrorTarget?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
       return;
     }
+
+    setFieldErrors({});
 
     const roomsArr = roomsStr
       .split(',')
@@ -252,45 +260,51 @@ export default function EditLessonModal({
               )}
 
               {/* Horas de Inicio y Fin */}
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="flex items-center justify-between text-[13px] font-medium text-[var(--text-primary)]">
-                    <span>Inicio</span>
-                    {currentStartNum !== officialStartNum && (
-                      <span className="text-[11px] font-medium text-[var(--accent)]">Modificado</span>
-                    )}
-                  </label>
-                  <TimePicker
-                    value={startTimeStr}
-                    step={30}
-                    error={errorField === 'time'}
-                    onChange={(str) => handleStartTimeChange(str)}
-                    ariaLabel="Hora de inicio"
-                  />
+              <div ref={timeFieldRef} className="space-y-1.5">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label className="flex items-center justify-between text-[13px] font-medium text-[var(--text-primary)]">
+                      <span>Inicio</span>
+                      {currentStartNum !== officialStartNum && (
+                        <span className="text-[11px] font-medium text-[var(--accent)]">Modificado</span>
+                      )}
+                    </label>
+                    <TimePicker
+                      value={startTimeStr}
+                      step={30}
+                      error={Boolean(fieldErrors.time)}
+                      onChange={(str) => handleStartTimeChange(str)}
+                      ariaLabel="Hora de inicio"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="flex items-center justify-between text-[13px] font-medium text-[var(--text-primary)]">
+                      <span>Fin</span>
+                      {currentEndNum !== officialEndNum && (
+                        <span className="text-[11px] font-medium text-[var(--accent)]">Modificado</span>
+                      )}
+                    </label>
+                    <TimePicker
+                      value={endTimeStr}
+                      step={30}
+                      error={Boolean(fieldErrors.time)}
+                      onChange={(str) => {
+                        setEndTimeStr(str);
+                        setFieldErrors((prev) => (prev.time ? { ...prev, time: undefined } : prev));
+                      }}
+                      ariaLabel="Hora de fin"
+                    />
+                  </div>
                 </div>
-                <div className="space-y-1.5">
-                  <label className="flex items-center justify-between text-[13px] font-medium text-[var(--text-primary)]">
-                    <span>Fin</span>
-                    {currentEndNum !== officialEndNum && (
-                      <span className="text-[11px] font-medium text-[var(--accent)]">Modificado</span>
-                    )}
-                  </label>
-                  <TimePicker
-                    value={endTimeStr}
-                    step={30}
-                    error={errorField === 'time'}
-                    onChange={(str) => {
-                      setEndTimeStr(str);
-                      setError('');
-                      setErrorField(null);
-                    }}
-                    ariaLabel="Hora de fin"
-                  />
-                </div>
+                {fieldErrors.time && (
+                  <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                    {fieldErrors.time}
+                  </p>
+                )}
               </div>
 
               {/* Fecha de la clase */}
-              <div className="space-y-1.5">
+              <div ref={dateFieldRef} className="space-y-1.5">
                 <label className="flex items-center justify-between text-[13px] font-medium text-[var(--text-primary)]">
                   <span>Fecha</span>
                   {isDateModified && (
@@ -299,14 +313,18 @@ export default function EditLessonModal({
                 </label>
                 <DatePicker
                   value={dateStr}
-                  error={errorField === 'date'}
+                  error={Boolean(fieldErrors.date)}
                   onChange={(newDate) => {
                     setDateStr(newDate);
-                    setError('');
-                    setErrorField(null);
+                    setFieldErrors((prev) => (prev.date ? { ...prev, date: undefined } : prev));
                   }}
                   ariaLabel="Fecha de la clase"
                 />
+                {fieldErrors.date && (
+                  <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                    {fieldErrors.date}
+                  </p>
+                )}
               </div>
 
               {/* Aula */}
@@ -343,17 +361,6 @@ export default function EditLessonModal({
                   onChange={(e) => setNotes(e.target.value)}
                 />
               </div>
-
-              {/* Error banner */}
-              {error && (
-                <div
-                  role="alert"
-                  className="p-3 rounded-[var(--radius-md)] bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200 dark:border-rose-900/50 flex items-center gap-2 text-xs font-medium"
-                >
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{error}</span>
-                </div>
-              )}
             </ResponsiveModalBody>
 
             {/* Botones de accion fijos */}

@@ -182,9 +182,11 @@ export default function CustomEventModal({
   const [viewStep, setViewStep] = useState('form');
   const [confirmSingleDeleteOpen, setConfirmSingleDeleteOpen] = useState(false);
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
-  const [formError, setFormError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
-  const errorBannerRef = useRef(null);
+  const titleFieldRef = useRef(null);
+  const titleInputRef = useRef(null);
+  const timeFieldRef = useRef(null);
+  const endDateFieldRef = useRef(null);
 
   const isDirty = isCustomEventFormDirty(initialFormSnapshot, {
     title,
@@ -247,8 +249,7 @@ export default function CustomEventModal({
 
   const handleStartTimeChange = (newStart) => {
     setStartTimeStr(newStart);
-    setFormError('');
-    setFieldErrors((prev) => ({ ...prev, time: false }));
+    setFieldErrors((prev) => (prev.time ? { ...prev, time: undefined } : prev));
     const startNum = timeStringToNumber(newStart);
     const endNum = timeStringToNumber(endTimeStr);
     if (endNum <= startNum) {
@@ -284,39 +285,35 @@ export default function CustomEventModal({
     const nextFieldErrors = {};
     if (!title.trim()) {
       nextFieldErrors.title = 'Introduce un título para el evento.';
-      setFieldErrors(nextFieldErrors);
-      setFormError('Por favor introduce un título para el evento.');
-      setTimeout(() => {
-        errorBannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }, 50);
-      return false;
     }
     const startNum = timeStringToNumber(startTimeStr);
     const endNum = timeStringToNumber(endTimeStr);
     if (endNum <= startNum) {
-      nextFieldErrors.time = true;
-      setFieldErrors(nextFieldErrors);
-      setFormError('La hora de fin debe ser posterior a la hora de inicio.');
-      setTimeout(() => {
-        errorBannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }, 50);
-      return false;
+      nextFieldErrors.time = 'La hora de fin debe ser posterior a la hora de inicio.';
     }
     if (recurrenceType === 'weekly' && !hasNoEndDate && customEndDateStr) {
       const endD = new Date(customEndDateStr + 'T23:59:59');
       const startD = parseDateNumber(weeklyStartDateNum);
       if (endD < startD) {
-        nextFieldErrors.endDate = true;
-        setFieldErrors(nextFieldErrors);
-        setFormError('La fecha límite no puede ser anterior a la de inicio.');
-        setTimeout(() => {
-          errorBannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        }, 50);
-        return false;
+        nextFieldErrors.endDate = 'La fecha límite no puede ser anterior a la de inicio.';
       }
     }
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
+      const firstErrorTarget = nextFieldErrors.title
+        ? titleFieldRef.current
+        : nextFieldErrors.time
+          ? timeFieldRef.current
+          : endDateFieldRef.current;
+      requestAnimationFrame(() => {
+        firstErrorTarget?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (nextFieldErrors.title) {
+          titleInputRef.current?.focus({ preventScroll: true });
+        }
+      });
+      return false;
+    }
     setFieldErrors({});
-    setFormError('');
     return true;
   };
 
@@ -509,7 +506,7 @@ export default function CustomEventModal({
             {/* Cuerpo del formulario con scroll independiente */}
             <ResponsiveModalBody className="px-5 sm:px-6 pt-4 pb-4 space-y-4">
                 {/* Titulo */}
-                <div className="space-y-1.5">
+                <div ref={titleFieldRef} className="space-y-1.5">
                   <label
                     htmlFor="custom-event-title"
                     className="block text-[13px] font-medium text-[var(--text-primary)]"
@@ -517,6 +514,7 @@ export default function CustomEventModal({
                     Título
                   </label>
                   <Input
+                    ref={titleInputRef}
                     id="custom-event-title"
                     placeholder="Título del evento"
                     value={title}
@@ -525,7 +523,6 @@ export default function CustomEventModal({
                       setTitle(e.target.value);
                       if (fieldErrors.title) {
                         setFieldErrors((prev) => ({ ...prev, title: undefined }));
-                        setFormError('');
                       }
                     }}
                     autoFocus={!isEditing && isDesktop}
@@ -610,35 +607,41 @@ export default function CustomEventModal({
                 </div>
 
                 {/* Horas de Inicio y Fin */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <label className="block text-[13px] font-medium text-[var(--text-primary)]">
-                      Inicio
-                    </label>
-                    <TimePicker
-                      value={startTimeStr}
-                      step={15}
-                      error={fieldErrors.time}
-                      onChange={(str) => handleStartTimeChange(str)}
-                      ariaLabel="Hora de inicio"
-                    />
+                <div ref={timeFieldRef} className="space-y-1.5">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <label className="block text-[13px] font-medium text-[var(--text-primary)]">
+                        Inicio
+                      </label>
+                      <TimePicker
+                        value={startTimeStr}
+                        step={15}
+                        error={Boolean(fieldErrors.time)}
+                        onChange={(str) => handleStartTimeChange(str)}
+                        ariaLabel="Hora de inicio"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="block text-[13px] font-medium text-[var(--text-primary)]">
+                        Fin
+                      </label>
+                      <TimePicker
+                        value={endTimeStr}
+                        step={15}
+                        error={Boolean(fieldErrors.time)}
+                        onChange={(str) => {
+                          setEndTimeStr(str);
+                          setFieldErrors((prev) => (prev.time ? { ...prev, time: undefined } : prev));
+                        }}
+                        ariaLabel="Hora de fin"
+                      />
+                    </div>
                   </div>
-                  <div className="space-y-1.5">
-                    <label className="block text-[13px] font-medium text-[var(--text-primary)]">
-                      Fin
-                    </label>
-                    <TimePicker
-                      value={endTimeStr}
-                      step={15}
-                      error={fieldErrors.time}
-                      onChange={(str) => {
-                        setEndTimeStr(str);
-                        setFormError('');
-                        setFieldErrors((prev) => ({ ...prev, time: false }));
-                      }}
-                      ariaLabel="Hora de fin"
-                    />
-                  </div>
+                  {fieldErrors.time && (
+                    <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                      {fieldErrors.time}
+                    </p>
+                  )}
                 </div>
 
                 {/* Repeticion */}
@@ -650,7 +653,12 @@ export default function CustomEventModal({
                   <SegmentedControl
                     options={RECURRENCE_OPTIONS}
                     value={recurrenceType}
-                    onChange={setRecurrenceType}
+                    onChange={(val) => {
+                      setRecurrenceType(val);
+                      if (val === 'none') {
+                        setFieldErrors((prev) => (prev.endDate ? { ...prev, endDate: undefined } : prev));
+                      }
+                    }}
                     ariaLabel="Tipo de repetición"
                   />
 
@@ -692,25 +700,34 @@ export default function CustomEventModal({
                         Empieza a repetirse desde el <span className="font-semibold text-[var(--text-primary)]">{weeklyStartDateFormatted}</span>
                       </div>
 
-                      <div className="space-y-1.5">
+                      <div ref={endDateFieldRef} className="space-y-1.5">
                         <label className="text-[13px] font-medium text-[var(--text-primary)] block">
                           Fecha de finalización
                         </label>
                         <DatePicker
                           value={hasNoEndDate ? '' : customEndDateStr}
                           disabled={hasNoEndDate}
-                          error={fieldErrors.endDate}
+                          error={Boolean(fieldErrors.endDate)}
                           onChange={(str) => {
                             setCustomEndDateStr(str);
-                            setFieldErrors((prev) => ({ ...prev, endDate: false }));
-                            setFormError('');
+                            setFieldErrors((prev) => (prev.endDate ? { ...prev, endDate: undefined } : prev));
                           }}
                           ariaLabel="Fecha de finalización"
                         />
+                        {fieldErrors.endDate && (
+                          <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                            {fieldErrors.endDate}
+                          </p>
+                        )}
                         <div className="flex items-center justify-between pt-1.5 text-xs">
                           <Checkbox
                             checked={hasNoEndDate}
-                            onChange={setHasNoEndDate}
+                            onChange={(checked) => {
+                              setHasNoEndDate(checked);
+                              if (checked) {
+                                setFieldErrors((prev) => (prev.endDate ? { ...prev, endDate: undefined } : prev));
+                              }
+                            }}
                             className="text-xs text-[var(--text-secondary)]"
                           >
                             Sin fecha límite
@@ -718,7 +735,10 @@ export default function CustomEventModal({
                           {!hasNoEndDate && customEndDateStr !== defaultEndOfYearStr && (
                             <button
                               type="button"
-                              onClick={() => setCustomEndDateStr(defaultEndOfYearStr)}
+                              onClick={() => {
+                                setCustomEndDateStr(defaultEndOfYearStr);
+                                setFieldErrors((prev) => (prev.endDate ? { ...prev, endDate: undefined } : prev));
+                              }}
                               className="text-[var(--accent)] hover:underline font-medium cursor-pointer"
                             >
                               Fin de curso (30 junio)
@@ -793,17 +813,6 @@ export default function CustomEventModal({
                     })}
                   </div>
                 </div>
-
-                {/* Banner de error */}
-                {formError && (
-                  <div
-                    ref={errorBannerRef}
-                    role="alert"
-                    className="p-3 rounded-[var(--radius-md)] bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200 dark:border-rose-900/50 text-xs font-medium"
-                  >
-                    {formError}
-                  </div>
-                )}
 
                 {/* Accion destructiva al final del formulario scrollable */}
                 {isEditing && (
