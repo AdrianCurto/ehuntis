@@ -1,12 +1,14 @@
 package com.ehuntis.widget.worker
 
 import android.content.Context
+import android.os.Build
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -14,6 +16,7 @@ import androidx.work.workDataOf
 import com.ehuntis.widget.TimetableWidgetProvider
 import com.ehuntis.widget.data.ApiClient
 import com.ehuntis.widget.data.LocalCacheManager
+import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 
 class TimetableSyncWorker(
@@ -78,9 +81,11 @@ class TimetableSyncWorker(
             // 4. Actualizar todos los widgets con los nuevos datos o los datos en caché
             TimetableWidgetProvider.updateAllWidgets(applicationContext)
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             e.printStackTrace()
-            // Si la red falla pero tenemos datos locales, no rompemos el widget
+            // Si la red falla pero tenemos datos locales, no rompemos el widget y restauramos el título
             TimetableWidgetProvider.updateAllWidgets(applicationContext)
             Result.success()
         }
@@ -111,22 +116,31 @@ class TimetableSyncWorker(
         }
 
         /**
-         * Lanza una sincronización inmediata (al refrescar o configurar)
+         * Lanza una sincronización inmediata (al refrescar o configurar).
+         * Cuando [expedited] es true (refresco manual), evita exigir NetworkType.CONNECTED
+         * para que si no hay red falle rápido y restaure el título en vez de quedar colgado en "Actualizando...".
          */
-        fun enqueueImmediateSync(context: Context, force: Boolean = false) {
-            val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
-                .build()
-
-            val request = OneTimeWorkRequestBuilder<TimetableSyncWorker>()
+        fun enqueueImmediateSync(
+            context: Context,
+            force: Boolean = false,
+            expedited: Boolean = false
+        ) {
+            val builder = OneTimeWorkRequestBuilder<TimetableSyncWorker>()
                 .setInputData(workDataOf(KEY_FORCE to force))
-                .setConstraints(constraints)
-                .build()
+
+            if (!expedited) {
+                val constraints = Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build()
+                builder.setConstraints(constraints)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                builder.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            }
 
             WorkManager.getInstance(context).enqueueUniqueWork(
                 UNIQUE_IMMEDIATE_WORK,
                 ExistingWorkPolicy.REPLACE,
-                request
+                builder.build()
             )
         }
     }

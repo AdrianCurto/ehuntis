@@ -564,6 +564,111 @@ describe('iOS Scriptable Widget suite (public/widgets/ehuntis-widget-core.js)', 
     });
   });
 
+  describe('syncIfNeeded shared sync and change detection in iOS script', () => {
+    function createIsolatedWidgetEnv() {
+      let code = fs.readFileSync('public/widgets/ehuntis-widget-core.js', 'utf8');
+      code = code.replace(/(?:return\s+)?await main\(\);/, '// await main();');
+      const memFiles = new Map();
+      const mockFM = {
+        documentsDirectory: () => '/docs',
+        fileExists: (p) => memFiles.has(p),
+        readString: (p) => memFiles.get(p) || '',
+        writeString: (p, v) => memFiles.set(p, v),
+        joinPath: (...parts) => parts.join('/'),
+      };
+      const ctx = {
+        console,
+        setTimeout,
+        clearTimeout,
+        Timer: {
+          schedule: (ms, _rep, cb) => {
+            const id = setTimeout(cb, ms);
+            return { invalidate: () => clearTimeout(id) };
+          },
+        },
+        Script: { complete: () => {}, setWidget: () => {}, name: () => 'EHUntis' },
+        config: { runsInWidget: true, runsInAccessoryWidget: false },
+        args: {},
+        ListWidget: class {},
+        Color: class { constructor(hex, alpha) { this.hex = hex; this.alpha = alpha; } },
+        Font: { boldSystemFont: (s) => ({ size: s }), systemFont: (s) => ({ size: s }) },
+        Device: { isUsingDarkAppearance: () => false, screenSize: () => ({ width: 390, height: 844 }), screenScale: () => 3 },
+        FileManager: { local: () => mockFM, iCloud: () => mockFM },
+        DrawContext: class { getImage() { return {}; } },
+        Point: class {},
+        Rect: class {},
+        Size: class {},
+        Path: class {},
+      };
+      vm.createContext(ctx);
+      vm.runInContext(code, ctx);
+      return { ctx, memFiles };
+    }
+
+    test('skips network sync when another widget instance synced recently for the same user', async () => {
+      const { ctx } = createIsolatedWidgetEnv();
+      const recentTs = Date.now() - 5 * 60 * 1000;
+      ctx.saveUserData({
+        username: 'multiuser',
+        active_config_id: 'cfg1',
+        configs: [{ id: 'cfg1', name: 'Principal', selectedGroups: [{ id: [101], name: 'G1' }] }],
+        _lastSyncAt: recentTs,
+      }, 'multiuser');
+      ctx.saveTimetable([{ id: 1, date: 20261209, startTime: 800, endTime: 900 }], 'multiuser');
+
+      let requestCount = 0;
+      ctx.Request = class {
+        constructor() { this.headers = {}; }
+        async loadJSON() { requestCount++; return {}; }
+        get response() { return { statusCode: 200 }; }
+      };
+
+      // Second widget instance has lastSync = 0 in its own settings file
+      const secondWidgetSettings = { username: 'multiuser', lastSync: 0, configId: null };
+      const didUpdate = await ctx.syncIfNeeded(secondWidgetSettings, false, 'semanal');
+      assert.equal(didUpdate, false);
+      assert.equal(requestCount, 0);
+    });
+
+    test('returns false when remote data is unchanged and true when data changes', async () => {
+      const { ctx } = createIsolatedWidgetEnv();
+      const baseUser = {
+        username: 'syncuser',
+        active_config_id: 'cfg1',
+        updated_at: '2026-12-09T08:00:00Z',
+        configs: [{ id: 'cfg1', name: 'Principal', selectedGroups: [{ id: [101], name: 'G1' }] }],
+        custom_events: [],
+        custom_categories: [],
+        lesson_overrides: {},
+      };
+      const baseLessons = [{ id: 1, date: 20261209, startTime: 800, endTime: 900 }];
+      ctx.saveUserData({ ...baseUser, _lastSyncAt: 0 }, 'syncuser');
+      ctx.saveTimetable(baseLessons, 'syncuser');
+
+      let remoteUser = { ...baseUser };
+      let remoteLessons = [...baseLessons];
+
+      ctx.Request = class {
+        constructor(url) { this.url = url; this.headers = {}; }
+        async loadJSON() {
+          return this.url.includes('/api/user/') ? remoteUser : remoteLessons;
+        }
+        get response() { return { statusCode: 200 }; }
+      };
+
+      const settings = { username: 'syncuser', lastSync: 0, configId: null };
+      const unchanged = await ctx.syncIfNeeded(settings, true, 'diario');
+      assert.equal(unchanged, false);
+      assert.ok(settings.lastSync > 0);
+      assert.ok(ctx.loadUserData('syncuser')._lastSyncAt > 0);
+
+      // Now change active_config_id remotely
+      remoteUser = { ...baseUser, active_config_id: 'cfg2', updated_at: '2026-12-09T09:00:00Z' };
+      const changed = await ctx.syncIfNeeded(settings, true, 'diario');
+      assert.equal(changed, true);
+    });
+  });
+
   describe('iosWidgetLoader helper functions', () => {
     test('extracts ETag case-insensitively', () => {
       const { IOS_WIDGET_LOADER_CODE } = require('../../app/utils/iosWidgetLoader.js');

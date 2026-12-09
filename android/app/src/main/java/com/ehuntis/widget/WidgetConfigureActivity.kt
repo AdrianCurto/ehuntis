@@ -90,13 +90,32 @@ fun WidgetConfigScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var isEditingUser by remember { mutableStateOf(false) }
 
-    // Cargar configuraciones guardadas de forma asíncrona
+    // Cargar configuraciones desde caché al instante y refrescar estado activo desde la nube
     LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) {
-            val loadedConfigs = cache.getUserData()?.configs ?: emptyList()
-            if (loadedConfigs.isNotEmpty()) {
-                configs = loadedConfigs
-                activeConfigId = cache.getActiveConfigId()
+        val cachedUser = withContext(Dispatchers.IO) { cache.getUserData() }
+        val loadedConfigs = cachedUser?.configs ?: emptyList()
+        if (loadedConfigs.isNotEmpty()) {
+            configs = loadedConfigs
+            activeConfigId = cachedUser?.active_config_id ?: cache.getActiveConfigId()
+        }
+
+        val currentUser = cache.getUsername()
+        if (!currentUser.isNullOrBlank()) {
+            val freshResult = ApiClient.fetchUserData(currentUser)
+            val fresh = freshResult.getOrNull()
+            if (fresh != null) {
+                val merged = fresh.copy(
+                    custom_events = fresh.custom_events ?: cachedUser?.custom_events,
+                    custom_categories = fresh.custom_categories ?: cachedUser?.custom_categories,
+                    lesson_overrides = fresh.lesson_overrides ?: cachedUser?.lesson_overrides
+                )
+                withContext(Dispatchers.IO) {
+                    cache.saveUserData(merged)
+                }
+                if (merged.configs.isNotEmpty()) {
+                    configs = merged.configs
+                    activeConfigId = merged.active_config_id ?: cache.getActiveConfigId()
+                }
             }
         }
     }

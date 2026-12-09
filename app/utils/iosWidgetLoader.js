@@ -84,7 +84,7 @@ async function run() {
   const shouldCheck = !hasCache || !inWidget || (Date.now() - (meta.lastCheck || 0) > UPDATE_INTERVAL_MS);
 
   if (shouldCheck) {
-    const updatedCode = await checkUpdate(meta, hasCache ? 4 : 10);
+    const updatedCode = await checkUpdate(meta, hasCache ? 2.5 : 10);
     if (updatedCode) code = updatedCode;
   }
 

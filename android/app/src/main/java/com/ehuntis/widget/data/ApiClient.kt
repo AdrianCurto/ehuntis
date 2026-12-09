@@ -29,7 +29,7 @@ object ApiClient {
      */
     suspend fun fetchUserData(username: String): Result<UserResponse> = withContext(Dispatchers.IO) {
         val cleanUser = username.trim()
-        val url = "$baseUrl/api/user/$cleanUser"
+        val url = "$baseUrl/api/user/$cleanUser?t=${System.currentTimeMillis()}"
         val request = Request.Builder()
             .url(url)
             .header("Cache-Control", "no-cache")

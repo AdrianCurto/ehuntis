@@ -396,17 +396,22 @@ function extractAllClassIds(uData) {
   return allClassIds;
 }
 
-// Sincronización inteligente de usuario y horario
+// Sincronización inteligente de usuario y horario (devuelve true solo si hubo cambios visuales/datos)
 async function syncIfNeeded(settings, force = false, instanceId) {
-  if (!settings.username) return;
-  const elapsed = Date.now() - (settings.lastSync || 0);
+  if (!settings || !settings.username) return false;
+  const prevUserData = loadUserData(settings.username);
+  const sharedLastSync = Math.max(
+    settings.lastSync || 0,
+    (prevUserData && typeof prevUserData._lastSyncAt === "number") ? prevUserData._lastSyncAt : 0
+  );
+  const elapsed = Date.now() - sharedLastSync;
   const MIN_INTERVAL = 30 * 60 * 1000; // 30 min como Android
-  const hasTimetable = loadTimetable(settings.username).length > 0;
-  if (!force && elapsed < MIN_INTERVAL && hasTimetable) return;
+  const prevTimetable = loadTimetable(settings.username);
+  const hasTimetable = prevTimetable.length > 0;
+  if (!force && elapsed < MIN_INTERVAL && hasTimetable) return false;
 
   try {
     const rawUserData = await fetchUserData(settings.username);
-    const prevUserData = loadUserData(settings.username);
     const userData = {
       ...rawUserData,
       custom_events: rawUserData.custom_events !== undefined && rawUserData.custom_events !== null
@@ -418,8 +423,9 @@ async function syncIfNeeded(settings, force = false, instanceId) {
       lesson_overrides: rawUserData.lesson_overrides !== undefined && rawUserData.lesson_overrides !== null
         ? rawUserData.lesson_overrides
         : (prevUserData?.lesson_overrides || {}),
+      _lastSyncAt: sharedLastSync,
     };
-    saveUserData(userData, settings.username);
+
     if (userData.active_config_id && !settings.configId) {
       settings.configId = null; // Mantener "seguir activo"
     }
@@ -435,20 +441,33 @@ async function syncIfNeeded(settings, force = false, instanceId) {
       JSON.stringify(prevUserData.lesson_overrides || {}) !== JSON.stringify(userData.lesson_overrides || {});
 
     const shouldForceTt = force || userChanged || !hasTimetable || elapsed >= 6 * 3600 * 1000;
+    let timetableChanged = false;
 
     if (allClassIds.length > 0) {
       const lessons = await fetchTimetable(allClassIds, shouldForceTt);
       if (lessons.length > 0) {
+        timetableChanged = !hasTimetable || JSON.stringify(prevTimetable) !== JSON.stringify(lessons);
         saveTimetable(lessons, settings.username);
-        settings.lastSync = Date.now();
+        const nowTs = Date.now();
+        userData._lastSyncAt = nowTs;
+        settings.lastSync = nowTs;
+        saveUserData(userData, settings.username);
         saveSettings(settings, instanceId);
+      } else {
+        saveUserData(userData, settings.username);
       }
     } else {
-      settings.lastSync = Date.now();
+      const nowTs = Date.now();
+      userData._lastSyncAt = nowTs;
+      settings.lastSync = nowTs;
+      saveUserData(userData, settings.username);
       saveSettings(settings, instanceId);
     }
+
+    return userChanged || timetableChanged;
   } catch(_) {
     // Fallo silencioso — usamos caché
+    return false;
   }
 }
 
@@ -4263,23 +4282,24 @@ async function main() {
       let widget = await buildWidget(settings, instanceId);
       Script.setWidget(widget);
 
-      // 2. Sincronización en segundo plano con margen de hasta 20 segundos
-      // (iOS otorga ~30s para el proceso; como Script.setWidget() ya se ejecutó inmediatamente
-      // con la caché en el paso 1, el widget nunca falla ni se queda en blanco, y 20s garantizan
-      // tiempo suficiente incluso en redes móviles lentas o servidores sobrecargados)
+      // 2. Sincronización en segundo plano acotada a 12s para cuidar el presupuesto de WidgetKit.
+      // Solo se vuelve a renderizar el widget si realmente cambiaron los datos (evita duplicar
+      // memoria de DrawContext en iOS, donde la extensión tiene un límite estricto de ~30 MB).
       let timeoutTimer = null;
       try {
-        await Promise.race([
+        const didUpdate = await Promise.race([
           syncIfNeeded(settings, false, instanceId),
           new Promise((_, reject) => {
-            timeoutTimer = Timer.schedule(20000, false, () => reject(new Error("Timeout")));
+            timeoutTimer = Timer.schedule(12000, false, () => reject(new Error("Timeout")));
           })
         ]);
         if (timeoutTimer && typeof timeoutTimer.invalidate === "function") {
           timeoutTimer.invalidate();
         }
-        widget = await buildWidget(settings, instanceId);
-        Script.setWidget(widget);
+        if (didUpdate) {
+          widget = await buildWidget(settings, instanceId);
+          Script.setWidget(widget);
+        }
       } catch(_) {
         if (timeoutTimer && typeof timeoutTimer.invalidate === "function") {
           timeoutTimer.invalidate();
