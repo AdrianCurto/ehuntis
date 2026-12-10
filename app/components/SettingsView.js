@@ -1450,7 +1450,7 @@ export default function SettingsView({
 
                           {item.rooms && item.rooms.length > 0 && (
                             <span className="inline-flex items-center gap-1">
-                              <MapPin size={12} className="shrink-0" /> {formatRooms(item.rooms)}
+                              <MapPin size={12} className="shrink-0" /> {isCustom ? item.rooms.map((r) => String(r || '').trim()).filter(Boolean).join(', ') : formatRooms(item.rooms)}
                             </span>
                           )}
 

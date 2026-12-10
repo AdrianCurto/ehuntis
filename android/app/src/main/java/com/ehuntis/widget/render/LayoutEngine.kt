@@ -265,8 +265,9 @@ object LayoutEngine {
         return tiers
     }
 
-    fun getRoomCandidates(rawRoom: String?): List<String> {
+    fun getRoomCandidates(rawRoom: String?, isCustomEvent: Boolean = false): List<String> {
         if (rawRoom.isNullOrBlank()) return emptyList()
+        if (isCustomEvent) return listOf(rawRoom.trim())
         val clean = rawRoom.trim().replace(Regex("\\s+"), "")
         val candidates = mutableListOf(clean)
         // EHU room codes: P2G1A -> P2G1
@@ -523,7 +524,7 @@ object LayoutEngine {
 
         // 2. Candidatos de Aula (genera opciones con distintos tamaños de fuente para alternar)
         val rawRoom = lesson.rooms.firstOrNull()?.trim()
-        val roomTexts = getRoomCandidates(rawRoom)
+        val roomTexts = getRoomCandidates(rawRoom, isCustomEvent = lesson.isCustomEvent)
         val validRoomCandidates = mutableListOf<RoomCandidate>()
         if (roomTexts.isNotEmpty()) {
             val baseRoomFonts = if (isDayView) {

@@ -13,7 +13,6 @@ import { ConfirmDialog } from './ui/confirm-dialog';
 import { getSubjectColorStyle } from '../utils/colorLogic';
 import { parseDateNumber, formatDateShort } from '../utils/dayLogic';
 import { formatTime } from '../utils/dateTimeUtils';
-import { formatRooms } from '../utils/subgroups';
 import { preloadCustomEventModal } from '../utils/modalPreload';
 
 const DAYS_LONG = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
@@ -62,7 +61,9 @@ export default function CustomEventDetailModal({
   const modalBorderColor = `color-mix(in oklab, ${color.text} 28%, transparent)`;
 
   const title = event.subjects?.[0] || rawEvent.title || 'Evento personal';
-  const location = formatRooms(event.rooms) || formatRooms(rawEvent.location) || '';
+  const location = (Array.isArray(event.rooms)
+    ? event.rooms.map((r) => String(r || '').trim()).filter(Boolean).join(', ')
+    : String(event.rooms || '').trim()) || String(rawEvent.location || '').trim() || '';
   const notes = event.notes || rawEvent.notes || '';
   const category = event.category || rawEvent.category || '';
   const isRecurring = rawEvent.recurrence?.type === 'weekly';

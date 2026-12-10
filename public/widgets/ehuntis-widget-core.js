@@ -1590,8 +1590,12 @@ function buildSubjectTiers(fullName, lesson) {
   return tiers;
 }
 
-function getRoomCandidates(rawRoom) {
+function getRoomCandidates(rawRoom, isCustomEvent = false) {
   if (!rawRoom) return [];
+  if (isCustomEvent) {
+    const clean = String(rawRoom).trim();
+    return clean ? [clean] : [];
+  }
   // Quitar cualquier sufijo tipo _345 o _código numérico si viene de WebUntis
   const clean = String(rawRoom).replace(/_\d+$/, "").trim().replace(/\s+/g, "");
   if (!clean) return [];
@@ -1820,7 +1824,7 @@ function computeFullBlockLayout(lesson, blockW, blockH, scale, isDayView, widget
 
   // — Aula —
   const rawRoom = lesson.rooms && lesson.rooms[0] != null ? String(lesson.rooms[0]).trim() : null;
-  const roomCandidates = getRoomCandidates(rawRoom);
+  const roomCandidates = getRoomCandidates(rawRoom, Boolean(lesson.isCustomEvent));
   const roomFonts = isDayView
     ? (blockH < 50 * scale ? [8, 7.5, 7] : [9, 8.5, 8, 7.5]).map(f => f * scale * fontScale)
     : [7.5, 7, 6.5, 6].map(f => f * scale);
