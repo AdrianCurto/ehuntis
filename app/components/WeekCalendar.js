@@ -142,8 +142,12 @@ export function buildSubjectTiers(fullName, lesson = null) {
   return tiers;
 }
 
-export function getRoomCandidates(rawRoom) {
+export function getRoomCandidates(rawRoom, { isCustomEvent = false } = {}) {
   if (!rawRoom) return [];
+  if (isCustomEvent) {
+    const clean = String(rawRoom).trim();
+    return clean ? [clean] : [];
+  }
   const raw = formatRoom(rawRoom).replace(/\s+/g, '');
   const candidates = [raw];
 
@@ -523,7 +527,7 @@ export function computeBlockLayout(lesson, blockWidth, blockHeight, isDayView) {
   // para que si hay compresión vertical, el aula reduzca su fuente antes de desaparecer
   const roomCandidates = [];
   if (lesson.rooms?.[0]) {
-    const texts = getRoomCandidates(lesson.rooms[0]);
+    const texts = getRoomCandidates(lesson.rooms[0], { isCustomEvent: Boolean(lesson.isCustomEvent) });
     const baseFonts = isDayView ? [12, 11, 10, 9, 8] : [10, 9, 8];
     const smallerFonts = isDayView ? [7.5, 7] : [7.5, 7, 6.5];
 
