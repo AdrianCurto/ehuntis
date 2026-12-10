@@ -43,8 +43,8 @@ android {
         applicationId = "com.ehuntis.widget"
         minSdk = 26
         targetSdk = 34
-        versionCode = 59
-        versionName = "5.0.1"
+        versionCode = 60
+        versionName = "5.0.2"
 
         buildConfigField("String", "POSTHOG_API_KEY", "\"$posthogApiKey\"")
 
